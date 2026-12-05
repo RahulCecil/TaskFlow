@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     duration_minutes INTEGER NOT NULL CHECK(duration_minutes > 0),
     effort INTEGER NOT NULL CHECK(effort BETWEEN 1 AND 10),
     urgency INTEGER NOT NULL CHECK(urgency BETWEEN 1 AND 10),
+    importance TEXT NOT NULL DEFAULT 'medium' CHECK(importance IN ('high','medium','low')),
     deadline TEXT NULL,              -- ISO-8601 UTC string or NULL
     comments TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,        -- ISO-8601 UTC string
@@ -102,6 +103,7 @@ pub struct ScoreBreakdown {
     pub duration_pts: f64,
     pub effort_pts: f64,
     pub deadline_pts: f64,
+    pub importance_pts: f64,
     pub congestion_adj: f64,
     pub total_score: f64,
     pub is_deadline_critical: bool,
@@ -114,6 +116,7 @@ pub struct Task {
     pub duration_minutes: i32,
     pub effort: i32,
     pub urgency: i32,
+    pub importance: String,          // "high" | "medium" | "low"; default "medium"
     pub deadline: Option<String>,
     pub comments: String,
     pub created_at: String,
@@ -130,6 +133,7 @@ pub struct WeightsConfig {
     pub w_duration: f64,             // default: 0.30 (rewards shorter duration for throughput)
     pub w_effort: f64,               // default: 0.20 (rewards lower effort for quick wins)
     pub w_deadline: f64,             // default: 0.20
+    pub w_importance: f64,           // default: 0.20 (serde default, so older weights.json files still load)
     pub congestion_minutes: i32,     // default: 480 (8h daily capacity threshold)
     pub critical_buffer_mins: i64,   // default: 60 (buffer before deadline triggers Top-3 override)
 }
@@ -171,6 +175,7 @@ pub struct QueueResponse {
      - Overdue or $\Delta t \le d_i + \text{critical\_buffer\_mins}$: $\hat{T}_i = 100.0$ and `is_deadline_critical = true`
      - Otherwise: $\hat{T}_i = 100.0 \times \exp\left(-\frac{\Delta t - d_i}{720.0}\right)$ (ramps sharply within 12h)
    - **Congestion Modifier:** If $D_{\text{total}} > \text{congestion\_minutes}$ and $d_i > 90$ and $u_i < 8$ and `!is_deadline_critical`, apply `-15.0` penalty so smaller tasks clear bottlenecks first.
+   - **Importance:** $\hat{I}_i = 100$ (`high`), $50$ (`medium`), $0$ (`low`), weighted by `w_importance`.
 3. **Ordering Precedence (Deterministic):**
    - **Tier 1 — Critical Deadlines:** Active tasks with `is_deadline_critical == true` sort first by earliest `deadline ASC`, preempting Slots 1–3 even if manually pinned.
    - **Tier 2 — Manual User Pins (`manual_position.is_some()`):** Placed at their target 1-based slot index (clamped to `1..=N`). Dragging a task into Slots 1–3 sets `manual_position = Some(target_idx)` and `is_top3_locked = true`.
@@ -303,13 +308,14 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
 ## 6. Tauri IPC Commands (`src-tauri/src/lib.rs`)
 Expose these `#[tauri::command]` endpoints:
 1. `get_queue() -> Result<QueueResponse, String>` — loads `active` tasks + `weights.json`, runs `build_ordered_queue`, persists updated `is_top3_locked` states, returns `QueueResponse`.
-2. `add_task(title: String, duration_minutes: i32, effort: i32, urgency: i32, deadline: Option<String>, comments: String) -> Result<QueueResponse, String>` — inserts row, returns recalculated `get_queue()`.
+2. `add_task(title: String, duration_minutes: i32, effort: i32, urgency: i32, importance: String, deadline: Option<String>, comments: String) -> Result<QueueResponse, String>` — validates importance, inserts row, returns recalculated `get_queue()`.
 3. `complete_task(id: String) -> Result<QueueResponse, String>` — sets `status = 'completed'`, `manual_position = NULL`, `is_top3_locked = 0`, returns recalculated `get_queue()`.
 4. `delete_task(id: String) -> Result<QueueResponse, String>` — deletes row, returns `get_queue()`.
 5. `reorder_task(id: String, new_index: usize) -> Result<QueueResponse, String>` — sets `manual_position = Some((new_index + 1) as i32)` on `id` and shifts conflicting `manual_position` values cleanly, returns `get_queue()`.
 6. `unpin_task(id: String) -> Result<QueueResponse, String>` — sets `manual_position = NULL`, returns `get_queue()`.
 7. `reset_all_pins() -> Result<QueueResponse, String>` — sets `manual_position = NULL` for all active tasks, returns `get_queue()`.
 8. `get_weights() -> Result<WeightsConfig, String>` & `save_weights(weights: WeightsConfig) -> Result<QueueResponse, String>` — reads/writes `weights.json` and returns recalculated `get_queue()`.
+9. `set_importance(id: String, importance: String) -> Result<QueueResponse, String>` — validates `high|medium|low`, updates the active task, returns `get_queue()`.
 
 ---
 
@@ -334,6 +340,7 @@ Expose these `#[tauri::command]` endpoints:
      - **Deadline** (`DeadlinePicker`: clicking opens a compact monthly calendar grid + 24h `HH:mm` time selector + quick buttons `"Today 17:00"`, `"Tomorrow 09:00"`, `"Clear"`)
      - **Expected Effort** (`1–10` segmented/slider control, default `5`)
      - **Urgency** (`1–10` segmented/slider control, default `5`)
+     - **Importance** (clickable Low / Medium / High selector, default `Medium`)
      - **Comments** (`text`, optional)
 2. **`TaskQueueTable.tsx`:**
    - Wrapped in `<DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>` and `<SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>`.
@@ -345,12 +352,12 @@ Expose these `#[tauri::command]` endpoints:
      - **Duration** (`HH:mm`)
      - **Effort** (`X/10`)
      - **Urgency** (`X/10`)
+     - **Importance** (clickable badge `High` / `Medium` / `Low`; each click cycles High → Medium → Low → High via `set_importance`)
      - **Deadline** (relative countdown e.g. `"in 2h 15m"` or `"OVERDUE"`, highlighted red if critical)
-     - **Score** (`breakdown.total_score.toFixed(1)` with hover popover showing `U`, `D`, `E`, `Deadline`, and `Congestion` point breakdown)
+     - **Score** (`breakdown.total_score.toFixed(1)` with hover popover showing `U`, `D`, `E`, `Deadline`, `Importance`, and `Congestion` point breakdown)
      - **Actions:** Complete (`CheckCircle2`) & Delete (`Trash2`)
 3. **`WeightTunerDropdown.tsx`:**
-   - Anchored top-right popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_effort`, `w_deadline`, numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. Changes debounce (`150ms`) into `invoke("save_weights")`, live-reordering Slots 4+ immediately.
-
+   - Anchored top-right popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_effort`, `w_deadline`, `w_importance`, numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. Changes debounce (`150ms`) into `invoke("save_weights")`, live-reordering Slots 4+ immediately.
 ---
 
 ## 8. Windows Build & Verification Commands (PowerShell)

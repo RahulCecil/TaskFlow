@@ -73,7 +73,7 @@ export default function App() {
       <aside className="w-80 shrink-0 overflow-y-auto border-r border-zinc-800 p-4"><QuickAddSidebar onAdd={(task: NewTask) => run("add_task", { ...task })} /></aside>
       <section className="min-w-0 flex-1 overflow-auto p-6">
         <div className="mb-5"><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
-        <TaskQueueTable tasks={queue.tasks} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} />
+        <TaskQueueTable tasks={queue.tasks} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} />
       </section>
     </main>
   </div>;

@@ -28,10 +28,11 @@ fn add_task(
     duration_minutes: i32,
     effort: i32,
     urgency: i32,
+    importance: String,
     deadline: Option<String>,
     comments: String,
 ) -> Result<QueueResponse, String> {
-    store(&state)?.add(title, duration_minutes, effort, urgency, deadline, comments)
+    store(&state)?.add(title, duration_minutes, effort, urgency, &importance, deadline, comments)
 }
 
 #[tauri::command]
@@ -45,6 +46,14 @@ fn delete_task(state: State<'_, AppState>, id: String) -> Result<QueueResponse, 
 #[tauri::command]
 fn unpin_task(state: State<'_, AppState>, id: String) -> Result<QueueResponse, String> {
     store(&state)?.change(&id, "unpin")
+}
+#[tauri::command]
+fn set_importance(
+    state: State<'_, AppState>,
+    id: String,
+    importance: String,
+) -> Result<QueueResponse, String> {
+    store(&state)?.set_importance(&id, &importance)
 }
 #[tauri::command]
 fn reorder_task(
@@ -89,6 +98,7 @@ pub fn run() {
             delete_task,
             reorder_task,
             unpin_task,
+            set_importance,
             reset_all_pins,
             get_weights,
             save_weights

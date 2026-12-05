@@ -39,6 +39,11 @@ pub fn score_task(
         }
         None => (0.0, false),
     };
+    let importance_score = match task.importance.as_str() {
+        "high" => 100.0,
+        "low" => 0.0,
+        _ => 50.0,
+    };
     let congestion = if duration > w.congestion_minutes
         && task.duration_minutes > 90
         && task.urgency < 8
@@ -52,13 +57,15 @@ pub fn score_task(
     let duration_pts = w.w_duration * duration_score;
     let effort_pts = w.w_effort * effort_score;
     let deadline_pts = w.w_deadline * deadline_score;
+    let importance_pts = w.w_importance * importance_score;
     ScoreBreakdown {
         urgency_pts,
         duration_pts,
         effort_pts,
         deadline_pts,
+        importance_pts,
         congestion_adj: congestion,
-        total_score: (urgency_pts + duration_pts + effort_pts + deadline_pts + congestion).max(0.0),
+        total_score: (urgency_pts + duration_pts + effort_pts + deadline_pts + importance_pts + congestion).max(0.0),
         is_deadline_critical: critical,
     }
 }
@@ -144,6 +151,7 @@ mod tests {
             duration_minutes: 60,
             effort: 5,
             urgency,
+            importance: "medium".into(),
             deadline: None,
             comments: String::new(),
             created_at: format!("2025-01-01T00:00:0{id}Z"),
@@ -203,6 +211,23 @@ mod tests {
         assert_eq!(
             queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             vec!["3", "2", "1"]
+        );
+    }
+
+    #[test]
+    fn importance_raises_score_and_breaks_otherwise_equal_ties() {
+        let w = WeightsConfig::default();
+        let mut high = task("1", 5);
+        high.importance = "high".into();
+        let mut low = task("2", 5);
+        low.importance = "low".into();
+        let high_score = score_task(&high, now(), 2, 120, 10, &w);
+        let low_score = score_task(&low, now(), 2, 120, 10, &w);
+        assert_eq!(high_score.importance_pts - low_score.importance_pts, w.w_importance * 100.0);
+        let queue = build_ordered_queue(vec![low, high], &w, now());
+        assert_eq!(
+            queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["1", "2"]
         );
     }
 

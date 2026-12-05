@@ -1,6 +1,7 @@
 import { useState } from "react";
 import DurationPicker from "./DurationPicker";
 import DeadlinePicker from "./DeadlinePicker";
+import type { Importance } from "../types";
 import { parseDuration } from "../utils/timeFormat";
 
 export interface NewTask {
@@ -8,6 +9,7 @@ export interface NewTask {
   durationMinutes: number;
   effort: number;
   urgency: number;
+  importance: Importance;
   deadline: string | null;
   comments: string;
 }
@@ -18,6 +20,7 @@ export default function QuickAddSidebar({ onAdd }: { onAdd: (task: NewTask) => P
   const [deadline, setDeadline] = useState("");
   const [effort, setEffort] = useState(5);
   const [urgency, setUrgency] = useState(5);
+  const [importance, setImportance] = useState<Importance>("medium");
   const [comments, setComments] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,8 +35,8 @@ export default function QuickAddSidebar({ onAdd }: { onAdd: (task: NewTask) => P
     setError("");
     setBusy(true);
     try {
-      if (await onAdd({ title: title.trim(), durationMinutes: minutes, effort, urgency, deadline: deadline || null, comments })) {
-        setTitle(""); setDuration(""); setDeadline(""); setEffort(5); setUrgency(5); setComments("");
+      if (await onAdd({ title: title.trim(), durationMinutes: minutes, effort, urgency, importance, deadline: deadline || null, comments })) {
+        setTitle(""); setDuration(""); setDeadline(""); setEffort(5); setUrgency(5); setImportance("medium"); setComments("");
       }
     } finally { setBusy(false); }
   }
@@ -46,6 +49,14 @@ export default function QuickAddSidebar({ onAdd }: { onAdd: (task: NewTask) => P
       <input id="effort" className="w-full accent-indigo-500" type="range" min="1" max="10" value={effort} onChange={e => setEffort(Number(e.target.value))} /></div>
     <div><label className="label" htmlFor="urgency">Urgency <span className="float-right text-zinc-200">{urgency}/10</span></label>
       <input id="urgency" className="w-full accent-indigo-500" type="range" min="1" max="10" value={urgency} onChange={e => setUrgency(Number(e.target.value))} /></div>
+    <fieldset><legend className="label">Importance</legend>
+      <div className="flex gap-2">
+        {(["low", "medium", "high"] as const).map(level => <label key={level} className={`flex-1 cursor-pointer rounded-md border px-2 py-2 text-center text-sm capitalize focus-within:ring-2 focus-within:ring-indigo-400 ${importance === level ? "border-indigo-500 bg-indigo-500/20 text-indigo-200" : "border-zinc-700 text-zinc-400 hover:border-zinc-500"}`}>
+          <input className="sr-only" type="radio" name="importance" value={level} checked={importance === level} onChange={() => setImportance(level)} />
+          {level}
+        </label>)}
+      </div>
+    </fieldset>
     <div><label className="label" htmlFor="comments">Comments <span className="text-zinc-600">(optional)</span></label>
       <input id="comments" className="field" value={comments} onChange={e => setComments(e.target.value)} /></div>
     {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
