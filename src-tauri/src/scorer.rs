@@ -7,7 +7,6 @@ pub fn score_task(
     now: DateTime<Utc>,
     count: usize,
     duration: i32,
-    effort: i32,
     w: &WeightsConfig,
 ) -> ScoreBreakdown {
     let urgency = task.urgency as f64 * 10.0;
@@ -15,11 +14,6 @@ pub fn score_task(
         50.0
     } else {
         (1.0 - task.duration_minutes as f64 / duration.max(1) as f64) * 100.0
-    };
-    let effort_score = if count <= 1 {
-        50.0
-    } else {
-        (1.0 - task.effort as f64 / effort.max(1) as f64) * 100.0
     };
     let (deadline_score, critical) = match task
         .deadline
@@ -55,17 +49,15 @@ pub fn score_task(
     };
     let urgency_pts = w.w_urgency * urgency;
     let duration_pts = w.w_duration * duration_score;
-    let effort_pts = w.w_effort * effort_score;
     let deadline_pts = w.w_deadline * deadline_score;
     let importance_pts = w.w_importance * importance_score;
     ScoreBreakdown {
         urgency_pts,
         duration_pts,
-        effort_pts,
         deadline_pts,
         importance_pts,
         congestion_adj: congestion,
-        total_score: (urgency_pts + duration_pts + effort_pts + deadline_pts + importance_pts + congestion).max(0.0),
+        total_score: (urgency_pts + duration_pts + deadline_pts + importance_pts + congestion).max(0.0),
         is_deadline_critical: critical,
     }
 }
@@ -77,9 +69,8 @@ pub fn build_ordered_queue(
 ) -> Vec<Task> {
     let count = tasks.len();
     let duration: i32 = tasks.iter().map(|t| t.duration_minutes).sum();
-    let effort: i32 = tasks.iter().map(|t| t.effort).sum();
     for task in &mut tasks {
-        task.breakdown = Some(score_task(task, now, count, duration, effort, weights));
+        task.breakdown = Some(score_task(task, now, count, duration, weights));
     }
     let mut critical = Vec::new();
     let mut manual = Vec::new();
@@ -149,11 +140,11 @@ mod tests {
             id: id.into(),
             title: id.into(),
             duration_minutes: 60,
-            effort: 5,
             urgency,
             importance: "medium".into(),
             deadline: None,
             comments: String::new(),
+            tags: Vec::new(),
             created_at: format!("2025-01-01T00:00:0{id}Z"),
             status: "active".into(),
             is_top3_locked: false,
@@ -169,13 +160,13 @@ mod tests {
     fn single_task_and_congestion_scores() {
         let w = WeightsConfig::default();
         let mut t = task("1", 5);
-        let b = score_task(&t, now(), 1, 60, 5, &w);
+        let b = score_task(&t, now(), 1, 60, &w);
         assert_eq!(
-            (b.urgency_pts, b.duration_pts, b.effort_pts, b.deadline_pts),
-            (15.0, 15.0, 10.0, 0.0)
+            (b.urgency_pts, b.duration_pts, b.deadline_pts),
+            (18.0, 18.0, 0.0)
         );
         t.duration_minutes = 100;
-        assert_eq!(score_task(&t, now(), 2, 481, 10, &w).congestion_adj, -15.0);
+        assert_eq!(score_task(&t, now(), 2, 481, &w).congestion_adj, -15.0);
     }
 
     #[test]
@@ -184,14 +175,14 @@ mod tests {
         let mut t = task("1", 5);
         t.duration_minutes = 100;
         t.deadline = Some("2025-01-01T14:40:00Z".into());
-        let critical = score_task(&t, now(), 2, 481, 10, &w);
+        let critical = score_task(&t, now(), 2, 481, &w);
         assert!(critical.is_deadline_critical);
-        assert_eq!(critical.deadline_pts, 20.0);
+        assert_eq!(critical.deadline_pts, w.w_deadline * 100.0);
         assert_eq!(critical.congestion_adj, 0.0);
         t.deadline = Some("2025-01-01T14:41:00Z".into());
-        let not_critical = score_task(&t, now(), 2, 481, 10, &w);
+        let not_critical = score_task(&t, now(), 2, 481, &w);
         assert!(!not_critical.is_deadline_critical);
-        assert!(not_critical.deadline_pts > 0.0 && not_critical.deadline_pts < 20.0);
+        assert!(not_critical.deadline_pts > 0.0 && not_critical.deadline_pts < w.w_deadline * 100.0);
         assert_eq!(not_critical.congestion_adj, -15.0);
     }
 
@@ -221,8 +212,8 @@ mod tests {
         high.importance = "high".into();
         let mut low = task("2", 5);
         low.importance = "low".into();
-        let high_score = score_task(&high, now(), 2, 120, 10, &w);
-        let low_score = score_task(&low, now(), 2, 120, 10, &w);
+        let high_score = score_task(&high, now(), 2, 120, &w);
+        let low_score = score_task(&low, now(), 2, 120, &w);
         assert_eq!(high_score.importance_pts - low_score.importance_pts, w.w_importance * 100.0);
         let queue = build_ordered_queue(vec![low, high], &w, now());
         assert_eq!(

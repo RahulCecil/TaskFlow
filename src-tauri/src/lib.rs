@@ -26,13 +26,18 @@ fn add_task(
     state: State<'_, AppState>,
     title: String,
     duration_minutes: i32,
-    effort: i32,
     urgency: i32,
     importance: String,
     deadline: Option<String>,
     comments: String,
+    tags: Vec<String>,
 ) -> Result<QueueResponse, String> {
-    store(&state)?.add(title, duration_minutes, effort, urgency, &importance, deadline, comments)
+    store(&state)?.add(title, duration_minutes, urgency, &importance, deadline, comments, tags)
+}
+
+#[tauri::command]
+fn list_tags(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    store(&state)?.tags()
 }
 
 #[tauri::command]
@@ -94,6 +99,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_queue,
             add_task,
+            list_tags,
             complete_task,
             delete_task,
             reorder_task,
