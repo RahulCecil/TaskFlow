@@ -26,7 +26,7 @@ export default function WeightTunerDropdown({ weights, onSave }: { weights: Weig
       <div className="mb-4 text-sm font-semibold">Priority weights</div>
       {sliders.map(([key, label]) => <div key={key} className="mb-3">
         <label className="label" htmlFor={key}>{label}<span className="float-right text-zinc-200">{draft[key].toFixed(2)}</span></label>
-        <input id={key} className="w-full accent-indigo-500" type="range" min="0" max="1" step="0.05" value={draft[key]}
+        <input id={key} className="w-full accent-ubuntu-500" type="range" min="0" max="1" step="0.05" value={draft[key]}
           onChange={e => update({ ...draft, [key]: Number(e.target.value) })} />
       </div>)}
       <label className="label" htmlFor="congestion">Daily capacity (minutes)</label>

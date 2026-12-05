@@ -28,7 +28,7 @@ function Row({ task, index, now, onAction, onImportance }: { task: Task; index: 
     <td className="py-4 pr-3"><div className="flex items-center gap-1">
       <button type="button" className="icon-button cursor-grab touch-none" aria-label={`Move ${task.title}`} {...attributes} {...listeners}><GripVertical size={16} /></button>
       <span className="w-5 text-zinc-500">{index + 1}</span>
-      {task.manual_position !== null && <button className="icon-button text-indigo-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
+      {task.manual_position !== null && <button className="icon-button text-ubuntu-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
       {b?.is_deadline_critical && <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span>}
     </div></td>
     <td className="min-w-36 py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 text-xs text-zinc-400">{task.comments}</div>}
@@ -64,7 +64,7 @@ export default function TaskQueueTable({ tasks, activeTags, now, onReorder, onAc
       <table className="w-full text-left text-sm">
         <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Score</th><th>Actions</th></tr></thead>
         <tbody>
-          <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-indigo-400">ACTIVE FOCUS (TOP 3)</td></tr>
+          <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-ubuntu-400">ACTIVE FOCUS (TOP 3)</td></tr>
           {visible.map((task, position) => {
             const index = fullIndex.get(task.id) ?? position;
             const previous = position > 0 ? fullIndex.get(visible[position - 1].id) ?? 0 : -1;

@@ -61,10 +61,10 @@ export default function QuickAddSidebar({ onAdd, knownTags }: { onAdd: (task: Ne
     <div><span className="label">Expected duration</span><DurationPicker value={duration} onChange={setDuration} /></div>
     <div><span className="label">Deadline</span><DeadlinePicker value={deadline} onChange={setDeadline} /></div>
     <div><label className="label" htmlFor="urgency">Urgency <span className="float-right text-zinc-200">{urgency}/10</span></label>
-      <input id="urgency" className="w-full accent-indigo-500" type="range" min="1" max="10" value={urgency} onChange={e => setUrgency(Number(e.target.value))} /></div>
+      <input id="urgency" className="w-full accent-ubuntu-500" type="range" min="1" max="10" value={urgency} onChange={e => setUrgency(Number(e.target.value))} /></div>
     <fieldset><legend className="label">Importance</legend>
       <div className="flex gap-2">
-        {(["low", "medium", "high"] as const).map(level => <label key={level} className={`flex-1 cursor-pointer rounded-md border px-2 py-2 text-center text-sm capitalize focus-within:ring-2 focus-within:ring-indigo-400 ${importance === level ? "border-indigo-500 bg-indigo-500/20 text-indigo-200" : "border-zinc-700 text-zinc-400 hover:border-zinc-500"}`}>
+        {(["low", "medium", "high"] as const).map(level => <label key={level} className={`flex-1 cursor-pointer rounded-md border px-2 py-2 text-center text-sm capitalize focus-within:ring-2 focus-within:ring-ubuntu-400 ${importance === level ? "border-ubuntu-500 bg-ubuntu-500/20 text-ubuntu-200" : "border-zinc-700 text-zinc-400 hover:border-zinc-500"}`}>
           <input className="sr-only" type="radio" name="importance" value={level} checked={importance === level} onChange={() => setImportance(level)} />
           {level}
         </label>)}
@@ -73,7 +73,7 @@ export default function QuickAddSidebar({ onAdd, knownTags }: { onAdd: (task: Ne
     <div><label className="label" htmlFor="comments">Comments <span className="text-zinc-600">(optional)</span></label>
       <input id="comments" className="field" value={comments} onChange={e => setComments(e.target.value)} /></div>
     <div><span className="label">Tags <span className="text-zinc-600">(optional, up to {MAX_TAGS_PER_TASK})</span></span>
-      {tags.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">{tags.map(tag => <button type="button" key={tag} className="rounded-full border border-indigo-500 bg-indigo-500/20 px-2.5 py-0.5 text-xs text-indigo-200 hover:bg-indigo-500/30" aria-label={`Remove tag ${tag}`} onClick={() => setTags(tags.filter(t => t !== tag))}>{tag} ×</button>)}</div>}
+      {tags.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">{tags.map(tag => <button type="button" key={tag} className="rounded-full border border-ubuntu-500 bg-ubuntu-500/20 px-2.5 py-0.5 text-xs text-ubuntu-200 hover:bg-ubuntu-500/30" aria-label={`Remove tag ${tag}`} onClick={() => setTags(tags.filter(t => t !== tag))}>{tag} ×</button>)}</div>}
       {tags.length < MAX_TAGS_PER_TASK && <>
         <input id="tag-input" className="field" placeholder="Type a tag and press Enter" maxLength={MAX_TAG_LENGTH} value={tagInput}
           onChange={e => setTagInput(e.target.value)}
@@ -82,6 +82,6 @@ export default function QuickAddSidebar({ onAdd, knownTags }: { onAdd: (task: Ne
       </>}
     </div>
     {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-    <button className="w-full rounded-md bg-indigo-600 px-4 py-2.5 text-sm font-medium hover:bg-indigo-500" disabled={busy}>Add task</button>
+    <button className="w-full rounded-md bg-ubuntu-600 px-4 py-2.5 text-sm font-medium hover:bg-ubuntu-500" disabled={busy}>Add task</button>
   </form>;
 }
