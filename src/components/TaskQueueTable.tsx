@@ -7,6 +7,7 @@ import { formatDuration, relativeDeadline } from "../utils/timeFormat";
 
 interface Props {
   tasks: Task[];
+  activeTags: string[];
   now: number;
   onReorder: (id: string, index: number) => void;
   onAction: (command: string, id: string) => void;
@@ -27,18 +28,18 @@ function Row({ task, index, now, onAction, onImportance }: { task: Task; index: 
     <td className="py-4 pr-3"><div className="flex items-center gap-1">
       <button type="button" className="icon-button cursor-grab touch-none" aria-label={`Move ${task.title}`} {...attributes} {...listeners}><GripVertical size={16} /></button>
       <span className="w-5 text-zinc-500">{index + 1}</span>
-      {task.manual_position !== null && <button className="icon-button text-indigo-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
+      {task.manual_position !== null && <button className="icon-button text-ubuntu-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
       {b?.is_deadline_critical && <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span>}
     </div></td>
-    <td className="min-w-36 py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 text-xs text-zinc-400">{task.comments}</div>}</td>
+    <td className="min-w-36 py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 text-xs text-zinc-400">{task.comments}</div>}
+      {task.tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{task.tags.map(tag => <span key={tag} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">{tag}</span>)}</div>}</td>
     <td className="px-2 tabular-nums">{formatDuration(task.duration_minutes)}</td>
-    <td className="px-2 tabular-nums">{task.effort}/10</td>
     <td className="px-2 tabular-nums">{task.urgency}/10</td>
     <td className="px-2"><button type="button" className={`rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize hover:brightness-125 ${importanceStyle[task.importance]}`}
       title="Click to change importance" aria-label={`Importance of ${task.title}: ${task.importance}. Click to change`}
       onClick={() => onImportance(task.id, nextImportance[task.importance])}>{task.importance}</button></td>
     <td className={`whitespace-nowrap px-2 tabular-nums ${b?.is_deadline_critical ? "text-red-400" : "text-zinc-400"}`}>{task.deadline ? relativeDeadline(task.deadline, now) : "—"}</td>
-    <td className="px-2 tabular-nums">{b && <span className="cursor-help underline decoration-dotted underline-offset-4" title={`Urgency: ${b.urgency_pts.toFixed(1)}\nDuration: ${b.duration_pts.toFixed(1)}\nEffort: ${b.effort_pts.toFixed(1)}\nDeadline: ${b.deadline_pts.toFixed(1)}\nImportance: ${b.importance_pts.toFixed(1)}\nCongestion: ${b.congestion_adj.toFixed(1)}`}>{b.total_score.toFixed(1)}</span>}</td>
+    <td className="px-2 tabular-nums">{b && <span className="cursor-help underline decoration-dotted underline-offset-4" title={`Urgency: ${b.urgency_pts.toFixed(1)}\nDuration: ${b.duration_pts.toFixed(1)}\nDeadline: ${b.deadline_pts.toFixed(1)}\nImportance: ${b.importance_pts.toFixed(1)}\nCongestion: ${b.congestion_adj.toFixed(1)}`}>{b.total_score.toFixed(1)}</span>}</td>
     <td className="whitespace-nowrap pl-2">
       <button className="icon-button hover:text-emerald-400" aria-label={`Complete ${task.title}`} onClick={() => onAction("complete_task", task.id)}><CheckCircle2 size={17} /></button>
       <button className="icon-button hover:text-red-400" aria-label={`Delete ${task.title}`} onClick={() => onAction("delete_task", task.id)}><Trash2 size={17} /></button>
@@ -46,7 +47,7 @@ function Row({ task, index, now, onAction, onImportance }: { task: Task; index: 
   </tr>;
 }
 
-export default function TaskQueueTable({ tasks, now, onReorder, onAction, onImportance }: Props) {
+export default function TaskQueueTable({ tasks, activeTags, now, onReorder, onAction, onImportance }: Props) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   function dragEnd({ active, over }: DragEndEvent) {
     if (over && active.id !== over.id) {
@@ -55,19 +56,29 @@ export default function TaskQueueTable({ tasks, now, onReorder, onAction, onImpo
     }
   }
   if (!tasks.length) return <div className="rounded-lg border border-dashed border-zinc-800 py-20 text-center text-sm text-zinc-500">Your queue is empty. Add a task to get started.</div>;
+  const fullIndex = new Map(tasks.map((task, index) => [task.id, index]));
+  const visible = activeTags.length ? tasks.filter(t => activeTags.every(tag => t.tags.includes(tag))) : tasks;
+  if (!visible.length) return <div className="rounded-lg border border-dashed border-zinc-800 py-20 text-center text-sm text-zinc-500">No tasks match the selected tags.</div>;
   return <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
-    <SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+    <SortableContext items={visible.map(t => t.id)} strategy={verticalListSortingStrategy}>
       <table className="w-full text-left text-sm">
-        <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Effort</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Score</th><th>Actions</th></tr></thead>
+        <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Score</th><th>Actions</th></tr></thead>
         <tbody>
-          <tr><td colSpan={9} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-indigo-400">ACTIVE FOCUS (TOP 3)</td></tr>
-          {tasks.map((task, index) => <RowWithDivider key={task.id} task={task} index={index} now={now} onAction={onAction} onImportance={onImportance} />)}
+          <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-ubuntu-400">ACTIVE FOCUS (TOP 3)</td></tr>
+          {visible.map((task, position) => {
+            const index = fullIndex.get(task.id) ?? position;
+            const previous = position > 0 ? fullIndex.get(visible[position - 1].id) ?? 0 : -1;
+            const startsLiveQueue = index >= 3 && previous < 3;
+            return <RowWithDivider key={task.id} task={task} index={index} showLiveDivider={startsLiveQueue} now={now} onAction={onAction} onImportance={onImportance} />;
+          })}
         </tbody>
       </table>
     </SortableContext>
   </DndContext>;
 }
 
-function RowWithDivider(props: { task: Task; index: number; now: number } & Pick<Props, "onAction" | "onImportance">) {
-  return <>{props.index === 3 && <tr><td colSpan={9} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-zinc-500">LIVE PRIORITY QUEUE</td></tr>}<Row {...props} /></>;
+function RowWithDivider(props: { task: Task; index: number; showLiveDivider: boolean; now: number } & Pick<Props, "onAction" | "onImportance">) {
+  const { showLiveDivider, ...row } = props;
+  return <>{showLiveDivider && <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-zinc-500">LIVE PRIORITY QUEUE</td></tr>}<Row {...row} /></>;
 }
+

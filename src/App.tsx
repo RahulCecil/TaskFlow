@@ -3,18 +3,25 @@ import { invoke } from "@tauri-apps/api/core";
 import { arrayMove } from "@dnd-kit/sortable";
 import QuickAddSidebar, { type NewTask } from "./components/QuickAddSidebar";
 import TaskQueueTable from "./components/TaskQueueTable";
+import TagFilterDropdown from "./components/TagFilterDropdown";
 import WeightTunerDropdown from "./components/WeightTunerDropdown";
 import type { QueueResponse, WeightsConfig } from "./types";
 import { formatDuration } from "./utils/timeFormat";
 
-const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0, total_effort: 0 };
+const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0 };
 
 export default function App() {
   const [queue, setQueue] = useState(empty);
   const [weights, setWeights] = useState<WeightsConfig | null>(null);
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+  const [activeTags, setActiveTags] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const pending = useRef<Promise<void>>(Promise.resolve());
+
+  const refreshTags = useCallback(() => {
+    invoke<string[]>("list_tags").then(setKnownTags).catch(e => setError(String(e)));
+  }, []);
 
   const run = useCallback((command: string, args?: Record<string, unknown>): Promise<boolean> => {
     const operation = pending.current.then(async () => {
@@ -38,10 +45,24 @@ export default function App() {
 
   useEffect(() => {
     void run("get_queue");
+    refreshTags();
     invoke<WeightsConfig>("get_weights").then(setWeights).catch(e => setError(String(e)));
     const timer = setInterval(() => { setNow(Date.now()); void run("get_queue"); }, 30_000);
     return () => clearInterval(timer);
-  }, [run]);
+  }, [run, refreshTags]);
+
+  const queueTags = [...new Set(queue.tasks.flatMap(t => t.tags))].sort();
+  const filterTags = activeTags.filter(tag => queueTags.includes(tag));
+
+  function toggleTag(tag: string) {
+    setActiveTags(current => current.includes(tag) ? current.filter(t => t !== tag) : [...current, tag]);
+  }
+
+  async function addTask(task: NewTask) {
+    const added = await run("add_task", { ...task });
+    if (added) refreshTags();
+    return added;
+  }
 
   function reorder(id: string, index: number) {
     setQueue(current => {
@@ -58,8 +79,7 @@ export default function App() {
       <h1 className="text-lg font-semibold tracking-tight">TaskFlow</h1>
       <div className="rounded-full border border-zinc-800 bg-zinc-900 px-4 py-1.5 text-xs text-zinc-400">
         Tasks: <span className="text-zinc-100">{queue.total_count}</span> <span className="mx-2 text-zinc-700">|</span>
-        Total Time: <span className="text-zinc-100">{formatDuration(queue.total_duration_mins)}</span> <span className="mx-2 text-zinc-700">|</span>
-        Avg Effort: <span className="text-zinc-100">{queue.total_count ? (queue.total_effort / queue.total_count).toFixed(1) : "0.0"}</span>
+        Total Time: <span className="text-zinc-100">{formatDuration(queue.total_duration_mins)}</span>
       </div>
       <div className="ml-auto flex items-center gap-2">
         {queue.tasks.some(t => t.manual_position !== null) && <button className="button" onClick={() => void run("reset_all_pins")}>Reset Order</button>}
@@ -70,11 +90,15 @@ export default function App() {
       <span>{error}</span><button className="ml-4" onClick={() => setError("")} aria-label="Dismiss error">×</button>
     </div>}
     <main className="flex min-h-0 flex-1">
-      <aside className="w-80 shrink-0 overflow-y-auto border-r border-zinc-800 p-4"><QuickAddSidebar onAdd={(task: NewTask) => run("add_task", { ...task })} /></aside>
+      <aside className="w-80 shrink-0 overflow-y-auto border-r border-zinc-800 p-4"><QuickAddSidebar knownTags={knownTags} onAdd={addTask} /></aside>
       <section className="min-w-0 flex-1 overflow-auto p-6">
-        <div className="mb-5"><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
-        <TaskQueueTable tasks={queue.tasks} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} />
+        <div className="mb-5 flex items-start justify-between gap-4">
+          <div><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
+          <TagFilterDropdown tags={queueTags} activeTags={filterTags} onToggle={toggleTag} onClear={() => setActiveTags([])} />
+        </div>
+        <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} />
       </section>
     </main>
   </div>;
 }
+

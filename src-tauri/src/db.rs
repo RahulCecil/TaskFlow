@@ -1,13 +1,27 @@
-use std::{fs, path::PathBuf};
+use std::{collections::HashMap, fs, path::PathBuf};
 
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use crate::{
-    models::{QueueResponse, Task, WeightsConfig, IMPORTANCE_LEVELS},
+    models::{QueueResponse, Task, WeightsConfig, IMPORTANCE_LEVELS, MAX_TAGS_PER_TASK, MAX_TAG_LENGTH},
     scorer::build_ordered_queue,
 };
+
+const TASKS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL,
+    duration_minutes INTEGER NOT NULL CHECK(duration_minutes > 0),
+    urgency INTEGER NOT NULL CHECK(urgency BETWEEN 1 AND 10),
+    importance TEXT NOT NULL DEFAULT 'medium' CHECK(importance IN ('high','medium','low')),
+    deadline TEXT NULL, comments TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+    is_top3_locked INTEGER NOT NULL DEFAULT 0, manual_position INTEGER NULL
+);";
+
+const TAGS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS task_tags (
+    task_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (task_id, tag)
+);";
 
 pub struct Store {
     conn: Connection,
@@ -18,20 +32,8 @@ impl Store {
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&dir)
             .map_err(|e| format!("Cannot create application data directory: {e}"))?;
-        let conn = Connection::open(dir.join("tasks.db")).map_err(|e| e.to_string())?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS tasks (
-            id TEXT PRIMARY KEY, title TEXT NOT NULL,
-            duration_minutes INTEGER NOT NULL CHECK(duration_minutes > 0),
-            effort INTEGER NOT NULL CHECK(effort BETWEEN 1 AND 10),
-            urgency INTEGER NOT NULL CHECK(urgency BETWEEN 1 AND 10),
-            importance TEXT NOT NULL DEFAULT 'medium' CHECK(importance IN ('high','medium','low')),
-            deadline TEXT NULL, comments TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
-            is_top3_locked INTEGER NOT NULL DEFAULT 0, manual_position INTEGER NULL
-        );",
-        )
-        .map_err(|e| e.to_string())?;
+        let mut conn = Connection::open(dir.join("tasks.db")).map_err(|e| e.to_string())?;
+        conn.execute_batch(TASKS_SCHEMA).map_err(|e| e.to_string())?;
         let has_importance: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='importance'",
@@ -45,6 +47,29 @@ impl Store {
             )
             .map_err(|e| e.to_string())?;
         }
+        let has_effort: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='effort'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if has_effort > 0 {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            tx.execute_batch(
+                "ALTER TABLE tasks RENAME TO tasks_legacy;",
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute_batch(TASKS_SCHEMA).map_err(|e| e.to_string())?;
+            tx.execute_batch(
+                "INSERT INTO tasks (id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position)
+                 SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position FROM tasks_legacy;
+                 DROP TABLE tasks_legacy;",
+            )
+            .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+        }
+        conn.execute_batch(TAGS_SCHEMA).map_err(|e| e.to_string())?;
         let store = Self {
             conn,
             weights_path: dir.join("weights.json"),
@@ -74,23 +99,23 @@ impl Store {
     pub fn queue(&mut self) -> Result<QueueResponse, String> {
         let weights = self.weights()?;
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-        let tasks = {
-            let mut statement = tx.prepare("SELECT id,title,duration_minutes,effort,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position FROM tasks WHERE status='active'").map_err(|e| e.to_string())?;
+        let mut tasks = {
+            let mut statement = tx.prepare("SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position FROM tasks WHERE status='active'").map_err(|e| e.to_string())?;
             let rows = statement
                 .query_map([], |r| {
                     Ok(Task {
                         id: r.get(0)?,
                         title: r.get(1)?,
                         duration_minutes: r.get(2)?,
-                        effort: r.get(3)?,
-                        urgency: r.get(4)?,
-                        importance: r.get(5)?,
-                        deadline: r.get(6)?,
-                        comments: r.get(7)?,
-                        created_at: r.get(8)?,
-                        status: r.get(9)?,
-                        is_top3_locked: r.get(10)?,
-                        manual_position: r.get(11)?,
+                        urgency: r.get(3)?,
+                        importance: r.get(4)?,
+                        deadline: r.get(5)?,
+                        comments: r.get(6)?,
+                        tags: Vec::new(),
+                        created_at: r.get(7)?,
+                        status: r.get(8)?,
+                        is_top3_locked: r.get(9)?,
+                        manual_position: r.get(10)?,
                         breakdown: None,
                     })
                 })
@@ -98,6 +123,22 @@ impl Store {
             rows.collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?
         };
+        let mut tags_by_task: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut statement = tx
+                .prepare("SELECT tt.task_id, tt.tag FROM task_tags tt JOIN tasks t ON t.id = tt.task_id WHERE t.status='active' ORDER BY tt.tag")
+                .map_err(|e| e.to_string())?;
+            let rows = statement
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (task_id, tag) = row.map_err(|e| e.to_string())?;
+                tags_by_task.entry(task_id).or_default().push(tag);
+            }
+        }
+        for task in &mut tasks {
+            task.tags = tags_by_task.remove(&task.id).unwrap_or_default();
+        }
         for task in &tasks {
             if let Some(deadline) = &task.deadline {
                 DateTime::parse_from_rfc3339(deadline)
@@ -108,10 +149,6 @@ impl Store {
             .iter()
             .try_fold(0i32, |sum, t| sum.checked_add(t.duration_minutes))
             .ok_or("Total duration exceeds supported range")?;
-        let total_effort = tasks
-            .iter()
-            .try_fold(0i32, |sum, t| sum.checked_add(t.effort))
-            .ok_or("Total effort exceeds supported range")?;
         let tasks = build_ordered_queue(tasks, &weights, Utc::now());
         for task in &tasks {
             tx.execute(
@@ -124,35 +161,40 @@ impl Store {
         Ok(QueueResponse {
             total_count: tasks.len(),
             total_duration_mins,
-            total_effort,
             tasks,
         })
+    }
+
+    pub fn tags(&self) -> Result<Vec<String>, String> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT DISTINCT tag FROM task_tags ORDER BY tag")
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map([], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<String>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn add(
         &mut self,
         title: String,
         duration: i32,
-        effort: i32,
         urgency: i32,
         importance: &str,
         deadline: Option<String>,
         comments: String,
+        tags: Vec<String>,
     ) -> Result<QueueResponse, String> {
         let title = title.trim();
-        if title.is_empty()
-            || duration <= 0
-            || !(1..=10).contains(&effort)
-            || !(1..=10).contains(&urgency)
-        {
-            return Err(
-                "Enter a title, a positive duration, and effort and urgency between 1 and 10."
-                    .into(),
-            );
+        if title.is_empty() || duration <= 0 || !(1..=10).contains(&urgency) {
+            return Err("Enter a title, a positive duration, and urgency between 1 and 10.".into());
         }
         if !IMPORTANCE_LEVELS.contains(&importance) {
             return Err("Importance must be high, medium, or low".into());
         }
+        let tags = normalize_tags(tags)?;
         let deadline = deadline
             .map(|d| {
                 DateTime::parse_from_rfc3339(&d)
@@ -160,21 +202,29 @@ impl Store {
                     .map_err(|_| "Invalid deadline".to_string())
             })
             .transpose()?;
-        let (total_duration, total_effort): (i64, i64) = self
+        let total_duration: i64 = self
             .conn
             .query_row(
-                "SELECT COALESCE(SUM(duration_minutes), 0), COALESCE(SUM(effort), 0) FROM tasks WHERE status='active'",
+                "SELECT COALESCE(SUM(duration_minutes), 0) FROM tasks WHERE status='active'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
-        if total_duration + i64::from(duration) > i64::from(i32::MAX)
-            || total_effort + i64::from(effort) > i64::from(i32::MAX)
-        {
+        if total_duration + i64::from(duration) > i64::from(i32::MAX) {
             return Err("Queue totals exceed the supported range".into());
         }
-        self.conn.execute("INSERT INTO tasks (id,title,duration_minutes,effort,urgency,importance,deadline,comments,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![Uuid::new_v4().to_string(), title, duration, effort, urgency, importance, deadline, comments, Utc::now().to_rfc3339()]).map_err(|e| e.to_string())?;
+        let id = Uuid::new_v4().to_string();
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("INSERT INTO tasks (id,title,duration_minutes,urgency,importance,deadline,comments,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![id, title, duration, urgency, importance, deadline, comments, Utc::now().to_rfc3339()]).map_err(|e| e.to_string())?;
+        for tag in &tags {
+            tx.execute(
+                "INSERT INTO task_tags (task_id, tag) VALUES (?1, ?2)",
+                params![id, tag],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
         self.queue()
     }
 
@@ -185,9 +235,15 @@ impl Store {
             "unpin" => "UPDATE tasks SET manual_position=NULL WHERE id=?1 AND status='active'",
             _ => return Err("Unknown task action".into()),
         };
-        if self.conn.execute(sql, [id]).map_err(|e| e.to_string())? == 0 {
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        if tx.execute(sql, [id]).map_err(|e| e.to_string())? == 0 {
             return Err("Task not found".into());
         }
+        if action == "delete" {
+            tx.execute("DELETE FROM task_tags WHERE task_id=?1", [id])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
         self.queue()
     }
 
@@ -258,6 +314,26 @@ impl Store {
     }
 }
 
+fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
+    let mut normalized: Vec<String> = Vec::new();
+    for raw in tags {
+        let tag = raw.trim().to_lowercase();
+        if tag.is_empty() {
+            return Err("Tags cannot be empty".into());
+        }
+        if tag.chars().count() > MAX_TAG_LENGTH {
+            return Err(format!("Tags must be {MAX_TAG_LENGTH} characters or fewer"));
+        }
+        if !normalized.contains(&tag) {
+            normalized.push(tag);
+        }
+    }
+    if normalized.len() > MAX_TAGS_PER_TASK {
+        return Err(format!("A task can have up to {MAX_TAGS_PER_TASK} tags"));
+    }
+    Ok(normalized)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,10 +343,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
         let mut store = Store::open(dir.clone()).unwrap();
         store
-            .add("First".into(), 60, 5, 5, "medium", None, "".into())
+            .add("First".into(), 60, 5, "medium", None, "".into(), vec![])
             .unwrap();
         let queue = store
-            .add("Second".into(), 30, 2, 8, "medium", None, "".into())
+            .add("Second".into(), 30, 8, "medium", None, "".into(), vec![])
             .unwrap();
         let second = queue
             .tasks
@@ -295,21 +371,21 @@ mod tests {
     fn rejects_invalid_input_and_weights() {
         let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
         let mut store = Store::open(dir.clone()).unwrap();
-        assert!(store.add(" ".into(), 1, 5, 5, "medium", None, "".into()).is_err());
+        assert!(store.add(" ".into(), 1, 5, "medium", None, "".into(), vec![]).is_err());
         assert!(store
-            .add("Test".into(), 1, 5, 5, "medium", Some("bad date".into()), "".into())
+            .add("Test".into(), 1, 5, "medium", Some("bad date".into()), "".into(), vec![])
             .is_err());
         let weights = WeightsConfig {
-            w_effort: 1.1,
+            w_urgency: 1.1,
             ..WeightsConfig::default()
         };
         assert!(store.write_weights(&weights).is_err());
         assert_eq!(store.queue().unwrap().total_count, 0);
         store
-            .add("Large".into(), i32::MAX, 5, 5, "medium", None, "".into())
+            .add("Large".into(), i32::MAX, 5, "medium", None, "".into(), vec![])
             .unwrap();
         assert!(store
-            .add("Overflow".into(), 1, 5, 5, "medium", None, "".into())
+            .add("Overflow".into(), 1, 5, "medium", None, "".into(), vec![])
             .is_err());
         assert_eq!(store.queue().unwrap().total_count, 1);
         drop(store);
@@ -321,16 +397,71 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
         let mut store = Store::open(dir.clone()).unwrap();
         for level in IMPORTANCE_LEVELS {
-            let queue = store.add(level.into(), 60, 5, 5, level, None, "".into()).unwrap();
+            let queue = store.add(level.into(), 60, 5, level, None, "".into(), vec![]).unwrap();
             let task = queue.tasks.iter().find(|t| t.title == level).unwrap();
             assert_eq!(task.importance, level);
         }
-        assert!(store.add("Invalid".into(), 60, 5, 5, "urgent", None, "".into()).is_err());
+        assert!(store.add("Invalid".into(), 60, 5, "urgent", None, "".into(), vec![]).is_err());
         drop(store);
         let mut store = Store::open(dir.clone()).unwrap();
         let queue = store.queue().unwrap();
         assert_eq!(queue.total_count, 3);
         assert_eq!(queue.tasks.iter().map(|t| t.importance.as_str()).collect::<Vec<_>>(), vec!["high", "medium", "low"]);
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tags_are_normalized_limited_and_removed_with_deleted_tasks() {
+        let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
+        let mut store = Store::open(dir.clone()).unwrap();
+        let queue = store
+            .add("Tagged".into(), 30, 5, "medium", None, "".into(), vec![" Work ".into(), "work".into(), "Health".into()])
+            .unwrap();
+        assert_eq!(queue.tasks[0].tags, vec!["health", "work"]);
+        assert!(store
+            .add("Too many".into(), 30, 5, "medium", None, "".into(), vec!["a".into(), "b".into(), "c".into(), "d".into()])
+            .is_err());
+        assert!(store
+            .add("Long".into(), 30, 5, "medium", None, "".into(), vec!["x".repeat(MAX_TAG_LENGTH + 1)])
+            .is_err());
+        assert_eq!(store.tags().unwrap(), vec!["health", "work"]);
+        let id = queue.tasks[0].id.clone();
+        store.change(&id, "delete").unwrap();
+        assert!(store.tags().unwrap().is_empty());
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn migrates_legacy_database_with_effort_column() {
+        let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let legacy = Connection::open(dir.join("tasks.db")).unwrap();
+        legacy
+            .execute_batch(
+                "CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL,
+                    duration_minutes INTEGER NOT NULL CHECK(duration_minutes > 0),
+                    effort INTEGER NOT NULL CHECK(effort BETWEEN 1 AND 10),
+                    urgency INTEGER NOT NULL CHECK(urgency BETWEEN 1 AND 10),
+                    importance TEXT NOT NULL DEFAULT 'medium' CHECK(importance IN ('high','medium','low')),
+                    deadline TEXT NULL, comments TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+                    is_top3_locked INTEGER NOT NULL DEFAULT 0, manual_position INTEGER NULL
+                );
+                INSERT INTO tasks (id,title,duration_minutes,effort,urgency,importance,created_at)
+                VALUES ('legacy','Old task',45,7,6,'high','2025-01-01T00:00:00Z');",
+            )
+            .unwrap();
+        drop(legacy);
+        let mut store = Store::open(dir.clone()).unwrap();
+        let queue = store.queue().unwrap();
+        assert_eq!(queue.total_count, 1);
+        assert_eq!(queue.tasks[0].title, "Old task");
+        assert_eq!(queue.tasks[0].urgency, 6);
+        assert_eq!(queue.tasks[0].importance, "high");
+        assert!(store.add("New".into(), 15, 3, "low", None, "".into(), vec!["fresh".into()]).is_ok());
         drop(store);
         fs::remove_dir_all(dir).unwrap();
     }

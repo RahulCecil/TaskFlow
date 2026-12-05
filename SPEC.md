@@ -81,7 +81,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     duration_minutes INTEGER NOT NULL CHECK(duration_minutes > 0),
-    effort INTEGER NOT NULL CHECK(effort BETWEEN 1 AND 10),
     urgency INTEGER NOT NULL CHECK(urgency BETWEEN 1 AND 10),
     importance TEXT NOT NULL DEFAULT 'medium' CHECK(importance IN ('high','medium','low')),
     deadline TEXT NULL,              -- ISO-8601 UTC string or NULL
@@ -91,7 +90,15 @@ CREATE TABLE IF NOT EXISTS tasks (
     is_top3_locked INTEGER NOT NULL DEFAULT 0,
     manual_position INTEGER NULL     -- 1-based user drag override; NULL = algo-controlled
 );
+
+CREATE TABLE IF NOT EXISTS task_tags (
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    tag TEXT NOT NULL,               -- lowercase, trimmed, max 24 chars; max 3 per task
+    PRIMARY KEY (task_id, tag)
+);
 ```
+
+Legacy databases with an `effort` column are migrated on open by rebuilding `tasks` without it, copying all other columns.
 
 ### Rust Structs (`src-tauri/src/models.rs`)
 ```rust
@@ -101,7 +108,6 @@ use serde::{Deserialize, Serialize};
 pub struct ScoreBreakdown {
     pub urgency_pts: f64,
     pub duration_pts: f64,
-    pub effort_pts: f64,
     pub deadline_pts: f64,
     pub importance_pts: f64,
     pub congestion_adj: f64,
@@ -114,11 +120,11 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub duration_minutes: i32,
-    pub effort: i32,
     pub urgency: i32,
     pub importance: String,          // "high" | "medium" | "low"; default "medium"
     pub deadline: Option<String>,
     pub comments: String,
+    pub tags: Vec<String>,           // up to 3 per task; empty when none
     pub created_at: String,
     pub status: String,
     pub is_top3_locked: bool,
@@ -129,11 +135,10 @@ pub struct Task {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WeightsConfig {
-    pub w_urgency: f64,              // default: 0.30
-    pub w_duration: f64,             // default: 0.30 (rewards shorter duration for throughput)
-    pub w_effort: f64,               // default: 0.20 (rewards lower effort for quick wins)
-    pub w_deadline: f64,             // default: 0.20
-    pub w_importance: f64,           // default: 0.20 (serde default, so older weights.json files still load)
+    pub w_urgency: f64,              // default: 0.36
+    pub w_duration: f64,             // default: 0.36 (rewards shorter duration for throughput)
+    pub w_deadline: f64,             // default: 0.24
+    pub w_importance: f64,           // default: 0.24 (serde default, so older weights.json files still load)
     pub congestion_minutes: i32,     // default: 480 (8h daily capacity threshold)
     pub critical_buffer_mins: i64,   // default: 60 (buffer before deadline triggers Top-3 override)
 }
@@ -141,10 +146,10 @@ pub struct WeightsConfig {
 impl Default for WeightsConfig {
     fn default() -> Self {
         Self {
-            w_urgency: 0.30,
-            w_duration: 0.30,
-            w_effort: 0.20,
-            w_deadline: 0.20,
+            w_urgency: 0.36,
+            w_duration: 0.36,
+            w_deadline: 0.24,
+            w_importance: 0.24,
             congestion_minutes: 480,
             critical_buffer_mins: 60,
         }
@@ -156,7 +161,6 @@ pub struct QueueResponse {
     pub tasks: Vec<Task>,
     pub total_count: usize,
     pub total_duration_mins: i32,
-    pub total_effort: i32,
 }
 ```
 
@@ -165,11 +169,10 @@ pub struct QueueResponse {
 ## 5. Deterministic Scoring & Queue Engine (`src-tauri/src/scorer.rs`)
 
 ### Algorithm Rules
-1. **Running Queue Statistics:** Compute $N$ (`active` count), $D_{\text{total}} = \sum d_i$, $E_{\text{total}} = \sum e_i$.
+1. **Running Queue Statistics:** Compute $N$ (`active` count), $D_{\text{total}} = \sum d_i$.
 2. **Normalized Component Scores ($[0, 100]$):**
    - **Urgency:** $\hat{U}_i = \frac{u_i}{10} \times 100$
    - **Throughput Duration Bias:** $\hat{D}_i = \left(1.0 - \frac{d_i}{\max(D_{\text{total}}, 1)}\right) \times 100$ (if $N=1$, $\hat{D}_i = 50.0$)
-   - **Throughput Effort Bias:** $\hat{E}_i = \left(1.0 - \frac{e_i}{\max(E_{\text{total}}, 1)}\right) \times 100$ (if $N=1$, $\hat{E}_i = 50.0$)
    - **Real-Time Deadline Pressure:** Let $\Delta t = (\text{deadline}_i - \text{now})$ in minutes:
      - No deadline: $\hat{T}_i = 0$
      - Overdue or $\Delta t \le d_i + \text{critical\_buffer\_mins}$: $\hat{T}_i = 100.0$ and `is_deadline_critical = true`
@@ -190,7 +193,6 @@ pub fn score_task(
     now: DateTime<Utc>,
     total_count: usize,
     total_duration: i32,
-    total_effort: i32,
     w: &WeightsConfig,
 ) -> ScoreBreakdown {
     let u_norm = (task.urgency as f64 / 10.0) * 100.0;
@@ -198,11 +200,6 @@ pub fn score_task(
         50.0
     } else {
         (1.0 - (task.duration_minutes as f64 / total_duration.max(1) as f64)) * 100.0
-    };
-    let e_norm = if total_count <= 1 {
-        50.0
-    } else {
-        (1.0 - (task.effort as f64 / total_effort.max(1) as f64)) * 100.0
     };
 
     let (t_norm, is_critical) = match &task.deadline {
@@ -234,14 +231,12 @@ pub fn score_task(
 
     let urgency_pts = w.w_urgency * u_norm;
     let duration_pts = w.w_duration * d_norm;
-    let effort_pts = w.w_effort * e_norm;
     let deadline_pts = w.w_deadline * t_norm;
-    let total_score = (urgency_pts + duration_pts + effort_pts + deadline_pts + congestion_adj).max(0.0);
+    let total_score = (urgency_pts + duration_pts + deadline_pts + congestion_adj).max(0.0);
 
     ScoreBreakdown {
         urgency_pts,
         duration_pts,
-        effort_pts,
         deadline_pts,
         congestion_adj,
         total_score,
@@ -253,10 +248,9 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
     let now = Utc::now();
     let n = active_tasks.len();
     let total_duration: i32 = active_tasks.iter().map(|t| t.duration_minutes).sum();
-    let total_effort: i32 = active_tasks.iter().map(|t| t.effort).sum();
 
     for t in &mut active_tasks {
-        t.breakdown = Some(score_task(t, now, n, total_duration, total_effort, w));
+        t.breakdown = Some(score_task(t, now, n, total_duration, w));
     }
 
     let mut critical: Vec<Task> = Vec::new();
@@ -308,7 +302,8 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
 ## 6. Tauri IPC Commands (`src-tauri/src/lib.rs`)
 Expose these `#[tauri::command]` endpoints:
 1. `get_queue() -> Result<QueueResponse, String>` — loads `active` tasks + `weights.json`, runs `build_ordered_queue`, persists updated `is_top3_locked` states, returns `QueueResponse`.
-2. `add_task(title: String, duration_minutes: i32, effort: i32, urgency: i32, importance: String, deadline: Option<String>, comments: String) -> Result<QueueResponse, String>` — validates importance, inserts row, returns recalculated `get_queue()`.
+2. `add_task(title: String, duration_minutes: i32, urgency: i32, importance: String, deadline: Option<String>, comments: String, tags: Vec<String>) -> Result<QueueResponse, String>` — validates importance and tags (normalizes to lowercase/trimmed, dedupes, rejects empty, >24 chars, or >3 tags), inserts the task and its `task_tags` rows in one transaction, returns recalculated `get_queue()`.
+2a. `list_tags() -> Result<Vec<String>, String>` — returns all distinct tags in use across tasks, sorted; used for quick-add suggestions and the filter.
 3. `complete_task(id: String) -> Result<QueueResponse, String>` — sets `status = 'completed'`, `manual_position = NULL`, `is_top3_locked = 0`, returns recalculated `get_queue()`.
 4. `delete_task(id: String) -> Result<QueueResponse, String>` — deletes row, returns `get_queue()`.
 5. `reorder_task(id: String, new_index: usize) -> Result<QueueResponse, String>` — sets `manual_position = Some((new_index + 1) as i32)` on `id` and shifts conflicting `manual_position` values cleanly, returns `get_queue()`.
@@ -326,7 +321,7 @@ Expose these `#[tauri::command]` endpoints:
 
 ### Layout (`src/App.tsx`)
 - **Theme:** Minimal dark slate UI (`bg-zinc-950 text-zinc-100`, subtle `border-zinc-800` hairlines, tabular numbers `tabular-nums`).
-- **Header Bar:** App title, live stats pill (`Tasks: N | Total Time: HH:mm | Avg Effort: X.X`), `"Reset Order"` button (visible when any task has `manual_position != null`), and top-right **`WeightTunerDropdown`** button (`SlidersHorizontal` icon).
+- **Header Bar:** App title, live stats pill (`Tasks: N | Total Time: HH:mm`), `"Reset Order"` button (visible when any task has `manual_position != null`), and top-right **`WeightTunerDropdown`** button (`SlidersHorizontal` icon).
 - **Clock Tick:** `useEffect` calling `invoke("get_queue")` every `30_000` ms so system clock deadline pressure and Top-3 critical overrides update live.
 - **Main Split View:**
   - **Left Column (`w-80 shrink-0 border-r border-zinc-800 p-4`):** `QuickAddSidebar` (always visible, zero modals).
@@ -338,26 +333,26 @@ Expose these `#[tauri::command]` endpoints:
      - **Task Title** (`text`, required)
      - **Expected Duration** (`DurationPicker`: displays placeholder `"HH:mm"`, auto-formats numeric typing `0130 -> 01:30`, clicking opens a popover with `Hours (00–12)` and `Minutes (00, 15, 30, 45 + 00–59)` selector grid)
      - **Deadline** (`DeadlinePicker`: clicking opens a compact monthly calendar grid + 24h `HH:mm` time selector + quick buttons `"Today 17:00"`, `"Tomorrow 09:00"`, `"Clear"`)
-     - **Expected Effort** (`1–10` segmented/slider control, default `5`)
      - **Urgency** (`1–10` segmented/slider control, default `5`)
      - **Importance** (clickable Low / Medium / High selector, default `Medium`)
      - **Comments** (`text`, optional)
+     - **Tags** (optional, up to 3): type a tag and press `Enter` to add it as a removable chip; below the input, suggestion chips show tags already used on any task (`list_tags`), and clicking one adds it. Input is capped at 24 characters. The field hides once 3 tags are added.
 2. **`TaskQueueTable.tsx`:**
-   - Wrapped in `<DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>` and `<SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>`.
-   - On `onDragEnd`: optimistically reorder array in React state, then call `invoke("reorder_task", { id: active.id, newIndex })`.
-   - **Visual Distinction for Slots 1–3:** Render a subtle `"ACTIVE FOCUS (TOP 3)"` header badge over rows `0..2` and a thin horizontal divider `"LIVE PRIORITY QUEUE"` before row `3`.
+   - Wrapped in `<DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>` and `<SortableContext items={visible.map(t => t.id)} strategy={verticalListSortingStrategy}>`.
+   - On `onDragEnd`: optimistically reorder array in React state, then call `invoke("reorder_task", { id: active.id, newIndex })`. `newIndex` is the position in the full, unfiltered queue even while a tag filter is active.
+   - **Visual Distinction for Slots 1–3:** Render a subtle `"ACTIVE FOCUS (TOP 3)"` header badge over rows `0..2` and a thin horizontal divider `"LIVE PRIORITY QUEUE"` before the first visible row at full index `3` or later.
    - **Row Columns:**
      - Drag Handle (`GripVertical`) + Slot `#` + Pin icon (if `manual_position !== null`, clicking calls `unpin_task`) + red `Flame` badge if `breakdown.is_deadline_critical`
-     - **Title & Comments** (comments shown in muted `text-xs text-zinc-400`)
+     - **Title & Comments** (comments shown in muted `text-xs text-zinc-400`; tags shown as small chips below)
      - **Duration** (`HH:mm`)
-     - **Effort** (`X/10`)
      - **Urgency** (`X/10`)
      - **Importance** (clickable badge `High` / `Medium` / `Low`; each click cycles High → Medium → Low → High via `set_importance`)
      - **Deadline** (relative countdown e.g. `"in 2h 15m"` or `"OVERDUE"`, highlighted red if critical)
-     - **Score** (`breakdown.total_score.toFixed(1)` with hover popover showing `U`, `D`, `E`, `Deadline`, `Importance`, and `Congestion` point breakdown)
+     - **Score** (`breakdown.total_score.toFixed(1)` with hover popover showing `Urgency`, `Duration`, `Deadline`, `Importance`, and `Congestion` point breakdown)
      - **Actions:** Complete (`CheckCircle2`) & Delete (`Trash2`)
+   - **Tag Filter:** A `Filter` icon button at the top right of the "Task queue" section header opens `TagFilterDropdown`. It lists the tags present on tasks in the current queue as chips; clicking a chip toggles it on or off. Multiple active tags use AND logic (a task must have every active tag). The icon shows the number of active tags, and a `Clear` button resets them. When no task matches, the table shows "No tasks match the selected tags."
 3. **`WeightTunerDropdown.tsx`:**
-   - Anchored top-right popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_effort`, `w_deadline`, `w_importance`, numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. Changes debounce (`150ms`) into `invoke("save_weights")`, live-reordering Slots 4+ immediately.
+   - Anchored top-right popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_deadline`, `w_importance`, numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. Changes debounce (`150ms`) into `invoke("save_weights")`, live-reordering Slots 4+ immediately.
 ---
 
 ## 8. Windows Build & Verification Commands (PowerShell)

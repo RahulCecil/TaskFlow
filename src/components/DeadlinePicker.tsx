@@ -41,7 +41,7 @@ export default function DeadlinePicker({ value, onChange }: Props) {
         {Array.from({ length: month.getDay() }, (_, i) => <span key={`blank-${i}`} />)}
         {Array.from({ length: days }, (_, i) => {
           const date = `${year}-${pad(monthIndex + 1)}-${pad(i + 1)}`;
-          return <button type="button" key={date} className={`rounded p-1 hover:bg-zinc-700 ${selected && datePart(selected) === date ? "bg-indigo-600" : ""}`}
+          return <button type="button" key={date} className={`rounded p-1 hover:bg-zinc-700 ${selected && datePart(selected) === date ? "bg-ubuntu-600" : ""}`}
             onClick={() => setDate(date, selected ? timePart(selected) : "09:00")}>{i + 1}</button>;
         })}
       </div>

@@ -1,7 +1,7 @@
 # TaskFlow
 
 TaskFlow is a local Windows task queue. It scores active tasks using urgency,
-duration, effort, deadlines and congestion. Critical deadlines preempt pinned
+duration, deadlines, importance and congestion. Critical deadlines preempt pinned
 and locked tasks. The first three slots are FIFO-locked; drag a row to pin it,
 click its pin to release it, or use **Reset Order** to clear all pins.
 

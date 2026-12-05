@@ -3,7 +3,6 @@ export type Importance = "high" | "medium" | "low";
 export interface ScoreBreakdown {
   urgency_pts: number;
   duration_pts: number;
-  effort_pts: number;
   deadline_pts: number;
   importance_pts: number;
   congestion_adj: number;
@@ -15,11 +14,11 @@ export interface Task {
   id: string;
   title: string;
   duration_minutes: number;
-  effort: number;
   urgency: number;
   importance: Importance;
   deadline: string | null;
   comments: string;
+  tags: string[];
   created_at: string;
   status: string;
   is_top3_locked: boolean;
@@ -30,7 +29,6 @@ export interface Task {
 export interface WeightsConfig {
   w_urgency: number;
   w_duration: number;
-  w_effort: number;
   w_deadline: number;
   w_importance: number;
   congestion_minutes: number;
@@ -41,5 +39,4 @@ export interface QueueResponse {
   tasks: Task[];
   total_count: number;
   total_duration_mins: number;
-  total_effort: number;
 }
