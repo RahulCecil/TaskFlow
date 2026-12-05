@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { pad } from "../utils/timeFormat";
+import { useClickOutside } from "../utils/useClickOutside";
 
 interface Props { value: string; onChange: (value: string) => void }
 const datePart = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -7,6 +8,9 @@ const timePart = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 export default function DeadlinePicker({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const closePicker = useCallback(() => setOpen(false), []);
+  useClickOutside(containerRef, closePicker, open);
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const selected = value ? new Date(value) : null;
   const year = month.getFullYear(), monthIndex = month.getMonth();
@@ -22,7 +26,7 @@ export default function DeadlinePicker({ value, onChange }: Props) {
     onChange(d.toISOString());
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   }
-  return <div className="relative">
+  return <div className="relative" ref={containerRef}>
     <button type="button" className="field text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
       {selected ? `${datePart(selected)} ${timePart(selected)}` : "No deadline"}
     </button>

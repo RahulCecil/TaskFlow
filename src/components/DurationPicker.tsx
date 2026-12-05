@@ -1,16 +1,20 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { formatDuration, pad, parseDuration } from "../utils/timeFormat";
+import { useClickOutside } from "../utils/useClickOutside";
 
 interface Props { value: string; onChange: (value: string) => void }
 
 export default function DurationPicker({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const closePicker = useCallback(() => setOpen(false), []);
+  useClickOutside(containerRef, closePicker, open);
   const minutes = parseDuration(value) ?? 0;
   function changeDigits(input: string) {
     const digits = input.replace(/\D/g, "").slice(0, 4);
     onChange(digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits);
   }
-  return <div className="relative">
+  return <div className="relative" ref={containerRef}>
     <div className="flex gap-2">
       <input className="field tabular-nums" aria-label="Expected duration" placeholder="HH:mm" inputMode="numeric"
         value={value} onClick={() => setOpen(true)} onChange={e => changeDigits(e.target.value)} />
