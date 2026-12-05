@@ -1,7 +1,7 @@
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CheckCircle2, Flame, GripVertical, Lock, Pin, Trash2 } from "lucide-react";
+import { CheckCircle2, Flame, GripVertical, Pin, Trash2 } from "lucide-react";
 import type { Task } from "../types";
 import { formatDuration, relativeDeadline } from "../utils/timeFormat";
 
@@ -20,7 +20,7 @@ function Row({ task, index, now, onAction }: { task: Task; index: number; now: n
       <button type="button" className="icon-button cursor-grab touch-none" aria-label={`Move ${task.title}`} {...attributes} {...listeners}><GripVertical size={16} /></button>
       <span className="w-5 text-zinc-500">{index + 1}</span>
       {task.manual_position !== null && <button className="icon-button text-indigo-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
-      {b?.is_deadline_critical ? <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span> : task.is_top3_locked && <span title="FIFO locked" className="text-zinc-500"><Lock size={14} /></span>}
+      {b?.is_deadline_critical && <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span>}
     </div></td>
     <td className="min-w-36 py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 text-xs text-zinc-400">{task.comments}</div>}</td>
     <td className="px-2 tabular-nums">{formatDuration(task.duration_minutes)}</td>
@@ -49,7 +49,7 @@ export default function TaskQueueTable({ tasks, now, onReorder, onAction }: Prop
       <table className="w-full text-left text-sm">
         <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Effort</th><th>Urgency</th><th>Deadline</th><th>Score</th><th>Actions</th></tr></thead>
         <tbody>
-          <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-indigo-400">ACTIVE FOCUS (TOP 3 — FIFO LOCKED)</td></tr>
+          <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-indigo-400">ACTIVE FOCUS (TOP 3)</td></tr>
           {tasks.map((task, index) => <RowWithDivider key={task.id} task={task} index={index} now={now} onAction={onAction} />)}
         </tbody>
       </table>

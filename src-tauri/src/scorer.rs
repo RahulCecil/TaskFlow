@@ -76,7 +76,6 @@ pub fn build_ordered_queue(
     }
     let mut critical = Vec::new();
     let mut manual = Vec::new();
-    let mut locked = Vec::new();
     let mut dynamic = Vec::new();
     for task in tasks {
         if task
@@ -87,8 +86,6 @@ pub fn build_ordered_queue(
             critical.push(task);
         } else if task.manual_position.is_some() {
             manual.push(task);
-        } else if task.is_top3_locked {
-            locked.push(task);
         } else {
             dynamic.push(task);
         }
@@ -114,7 +111,6 @@ pub fn build_ordered_queue(
             .cmp(&b.manual_position)
             .then_with(|| arrival(a, b))
     });
-    locked.sort_by(arrival);
     dynamic.sort_by(|a, b| {
         b.breakdown
             .as_ref()
@@ -125,7 +121,6 @@ pub fn build_ordered_queue(
     });
     let critical_count = critical.len();
     let mut result = critical;
-    result.extend(locked);
     result.extend(dynamic);
     for task in manual {
         let index = (task.manual_position.expect("manual position exists") - 1).max(0) as usize;
@@ -212,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn locked_tasks_remain_fifo_and_promote_dynamic_tasks() {
+    fn unpinned_tasks_follow_score_order_ignoring_previous_top3_flags() {
         let mut a = task("1", 1);
         let mut b = task("2", 2);
         a.is_top3_locked = true;
@@ -224,9 +219,11 @@ mod tests {
         );
         assert_eq!(
             queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            vec!["1", "2", "4", "3"]
+            vec!["4", "3", "2", "1"]
         );
-        assert!(queue[2].is_top3_locked);
-        assert!(!queue[3].is_top3_locked);
+        assert_eq!(
+            queue.iter().map(|t| t.is_top3_locked).collect::<Vec<_>>(),
+            vec![true, true, true, false]
+        );
     }
 }

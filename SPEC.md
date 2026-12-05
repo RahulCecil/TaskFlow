@@ -37,7 +37,7 @@ taskflow/
         ├── lib.rs                    # Tauri state init & command registration
         ├── models.rs                 # Task, WeightsConfig, ScoreBreakdown, QueueResponse
         ├── db.rs                     # SQLite init, CRUD, manual_position updates, weights.json I/O
-        └── scorer.rs                 # Deterministic scoring engine + Top-3 FIFO + deadline preemption
+        └── scorer.rs                 # Deterministic scoring engine + deadline preemption + manual pins
 ```
 
 ---
@@ -172,10 +172,9 @@ pub struct QueueResponse {
      - Otherwise: $\hat{T}_i = 100.0 \times \exp\left(-\frac{\Delta t - d_i}{720.0}\right)$ (ramps sharply within 12h)
    - **Congestion Modifier:** If $D_{\text{total}} > \text{congestion\_minutes}$ and $d_i > 90$ and $u_i < 8$ and `!is_deadline_critical`, apply `-15.0` penalty so smaller tasks clear bottlenecks first.
 3. **Ordering Precedence (Deterministic):**
-   - **Tier 1 — Critical Deadlines:** Active tasks with `is_deadline_critical == true` sort first by earliest `deadline ASC`, preempting Slots 1–3 even if locked or manually pinned.
-   - **Tier 2 — Manual User Pins (`manual_position.is_some()`):** Placed at their target 1-based slot index (clamped to `1..=N`). Dragging a task into Slots 1–3 sets `is_top3_locked = true` and `manual_position = Some(target_idx)`.
-   - **Tier 3 — Top-3 FIFO Lock:** Remaining unpinned tasks with `is_top3_locked == true` retain arrival order (`created_at ASC`) up to 3 total Top-3 slots. When a Top-3 task completes, the highest-scoring Tier 4 task promotes into the locked Top-3 pool.
-   - **Tier 4 — Live Dynamic Queue (Slots 4+):** All remaining tasks sort by `total_score DESC`, tie-broken by `created_at ASC`.
+   - **Tier 1 — Critical Deadlines:** Active tasks with `is_deadline_critical == true` sort first by earliest `deadline ASC`, preempting Slots 1–3 even if manually pinned.
+   - **Tier 2 — Manual User Pins (`manual_position.is_some()`):** Placed at their target 1-based slot index (clamped to `1..=N`). Dragging a task into Slots 1–3 sets `manual_position = Some(target_idx)` and `is_top3_locked = true`.
+   - **Tier 3 — Live Dynamic Queue:** All remaining unpinned tasks sort by `total_score DESC`, tie-broken by `created_at ASC`. There is no FIFO lock; `is_top3_locked` is recomputed as "currently in Slots 1–3" on every queue build.
 
 ```rust
 use chrono::{DateTime, Utc};
@@ -257,7 +256,6 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
 
     let mut critical: Vec<Task> = Vec::new();
     let mut manual: Vec<Task> = Vec::new();
-    let mut top3_fifo: Vec<Task> = Vec::new();
     let mut dynamic: Vec<Task> = Vec::new();
 
     for t in active_tasks {
@@ -266,8 +264,6 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
             critical.push(t);
         } else if t.manual_position.is_some() {
             manual.push(t);
-        } else if t.is_top3_locked {
-            top3_fifo.push(t);
         } else {
             dynamic.push(t);
         }
@@ -275,7 +271,6 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
 
     critical.sort_by(|a, b| a.deadline.cmp(&b.deadline));
     manual.sort_by_key(|t| t.manual_position.unwrap_or(i32::MAX));
-    top3_fifo.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     dynamic.sort_by(|a, b| {
         let sa = a.breakdown.as_ref().map(|x| x.total_score).unwrap_or(0.0);
         let sb = b.breakdown.as_ref().map(|x| x.total_score).unwrap_or(0.0);
@@ -286,7 +281,6 @@ pub fn build_ordered_queue(mut active_tasks: Vec<Task>, w: &WeightsConfig) -> Ve
 
     let mut stream: Vec<Task> = Vec::new();
     stream.extend(critical);
-    stream.extend(top3_fifo);
     stream.extend(dynamic);
 
     let mut result = stream;
@@ -344,9 +338,9 @@ Expose these `#[tauri::command]` endpoints:
 2. **`TaskQueueTable.tsx`:**
    - Wrapped in `<DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>` and `<SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>`.
    - On `onDragEnd`: optimistically reorder array in React state, then call `invoke("reorder_task", { id: active.id, newIndex })`.
-   - **Visual Distinction for Slots 1–3:** Render a subtle `"ACTIVE FOCUS (TOP 3 — FIFO LOCKED)"` header badge over rows `0..2` and a thin horizontal divider `"LIVE PRIORITY QUEUE"` before row `3`.
+   - **Visual Distinction for Slots 1–3:** Render a subtle `"ACTIVE FOCUS (TOP 3)"` header badge over rows `0..2` and a thin horizontal divider `"LIVE PRIORITY QUEUE"` before row `3`.
    - **Row Columns:**
-     - Drag Handle (`GripVertical`) + Slot `#` + Pin icon (if `manual_position !== null`, clicking calls `unpin_task`) + Lock/Critical badge (`Lock` icon for Top-3 FIFO, red `Flame` badge if `breakdown.is_deadline_critical`)
+     - Drag Handle (`GripVertical`) + Slot `#` + Pin icon (if `manual_position !== null`, clicking calls `unpin_task`) + red `Flame` badge if `breakdown.is_deadline_critical`
      - **Title & Comments** (comments shown in muted `text-xs text-zinc-400`)
      - **Duration** (`HH:mm`)
      - **Effort** (`X/10`)
