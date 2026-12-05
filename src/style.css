@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body { @apply m-0 bg-zinc-950 text-zinc-100 antialiased; }
+  button { @apply disabled:opacity-40 disabled:cursor-not-allowed; }
+  input, textarea, select { @apply bg-zinc-900 text-zinc-100; }
+}
+
+@layer components {
+  .field { @apply w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-indigo-400; }
+  .label { @apply mb-1.5 block text-xs font-medium text-zinc-400; }
+  .button { @apply rounded-md border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800; }
+  .icon-button { @apply rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100; }
+}

@@ -1,0 +1,98 @@
+mod db;
+mod models;
+mod scorer;
+
+use db::Store;
+use models::{QueueResponse, WeightsConfig};
+use std::sync::{Mutex, MutexGuard};
+use tauri::{Manager, State};
+
+struct AppState(Mutex<Store>);
+
+fn store<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Store>, String> {
+    state
+        .0
+        .lock()
+        .map_err(|_| "The task database lock is unavailable".to_string())
+}
+
+#[tauri::command]
+fn get_queue(state: State<'_, AppState>) -> Result<QueueResponse, String> {
+    store(&state)?.queue()
+}
+
+#[tauri::command]
+fn add_task(
+    state: State<'_, AppState>,
+    title: String,
+    duration_minutes: i32,
+    effort: i32,
+    urgency: i32,
+    deadline: Option<String>,
+    comments: String,
+) -> Result<QueueResponse, String> {
+    store(&state)?.add(title, duration_minutes, effort, urgency, deadline, comments)
+}
+
+#[tauri::command]
+fn complete_task(state: State<'_, AppState>, id: String) -> Result<QueueResponse, String> {
+    store(&state)?.change(&id, "complete")
+}
+#[tauri::command]
+fn delete_task(state: State<'_, AppState>, id: String) -> Result<QueueResponse, String> {
+    store(&state)?.change(&id, "delete")
+}
+#[tauri::command]
+fn unpin_task(state: State<'_, AppState>, id: String) -> Result<QueueResponse, String> {
+    store(&state)?.change(&id, "unpin")
+}
+#[tauri::command]
+fn reorder_task(
+    state: State<'_, AppState>,
+    id: String,
+    new_index: usize,
+) -> Result<QueueResponse, String> {
+    store(&state)?.reorder(&id, new_index)
+}
+#[tauri::command]
+fn reset_all_pins(state: State<'_, AppState>) -> Result<QueueResponse, String> {
+    store(&state)?.reset_pins()
+}
+#[tauri::command]
+fn get_weights(state: State<'_, AppState>) -> Result<WeightsConfig, String> {
+    store(&state)?.weights()
+}
+#[tauri::command]
+fn save_weights(
+    state: State<'_, AppState>,
+    weights: WeightsConfig,
+) -> Result<QueueResponse, String> {
+    let mut store = store(&state)?;
+    store.write_weights(&weights)?;
+    store.queue()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            app.manage(AppState(Mutex::new(
+                Store::open(dir).map_err(std::io::Error::other)?,
+            )));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_queue,
+            add_task,
+            complete_task,
+            delete_task,
+            reorder_task,
+            unpin_task,
+            reset_all_pins,
+            get_weights,
+            save_weights
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running TaskFlow");
+}

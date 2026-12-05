@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { arrayMove } from "@dnd-kit/sortable";
+import QuickAddSidebar, { type NewTask } from "./components/QuickAddSidebar";
+import TaskQueueTable from "./components/TaskQueueTable";
+import WeightTunerDropdown from "./components/WeightTunerDropdown";
+import type { QueueResponse, WeightsConfig } from "./types";
+import { formatDuration } from "./utils/timeFormat";
+
+const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0, total_effort: 0 };
+
+export default function App() {
+  const [queue, setQueue] = useState(empty);
+  const [weights, setWeights] = useState<WeightsConfig | null>(null);
+  const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const pending = useRef<Promise<void>>(Promise.resolve());
+
+  const run = useCallback((command: string, args?: Record<string, unknown>): Promise<boolean> => {
+    const operation = pending.current.then(async () => {
+      try {
+        const response = await invoke<QueueResponse>(command, args);
+        setQueue(response);
+        setError("");
+        return true;
+      } catch (e) {
+        setError(String(e));
+        if (command === "reorder_task") {
+          try { setQueue(await invoke<QueueResponse>("get_queue")); }
+          catch (refreshError) { setError(`${String(e)}; could not refresh: ${String(refreshError)}`); }
+        }
+        return false;
+      }
+    });
+    pending.current = operation.then(() => undefined);
+    return operation;
+  }, []);
+
+  useEffect(() => {
+    void run("get_queue");
+    invoke<WeightsConfig>("get_weights").then(setWeights).catch(e => setError(String(e)));
+    const timer = setInterval(() => { setNow(Date.now()); void run("get_queue"); }, 30_000);
+    return () => clearInterval(timer);
+  }, [run]);
+
+  function reorder(id: string, index: number) {
+    setQueue(current => {
+      const old = current.tasks.findIndex(t => t.id === id);
+      return old < 0 ? current : { ...current, tasks: arrayMove(current.tasks, old, index) };
+    });
+    void run("reorder_task", { id, newIndex: index });
+  }
+  function saveWeights(next: WeightsConfig) {
+    void run("save_weights", { weights: next });
+  }
+  return <div className="flex h-screen min-w-[960px] flex-col bg-zinc-950 text-zinc-100 tabular-nums">
+    <header className="flex h-16 shrink-0 items-center gap-5 border-b border-zinc-800 px-6">
+      <h1 className="text-lg font-semibold tracking-tight">TaskFlow</h1>
+      <div className="rounded-full border border-zinc-800 bg-zinc-900 px-4 py-1.5 text-xs text-zinc-400">
+        Tasks: <span className="text-zinc-100">{queue.total_count}</span> <span className="mx-2 text-zinc-700">|</span>
+        Total Time: <span className="text-zinc-100">{formatDuration(queue.total_duration_mins)}</span> <span className="mx-2 text-zinc-700">|</span>
+        Avg Effort: <span className="text-zinc-100">{queue.total_count ? (queue.total_effort / queue.total_count).toFixed(1) : "0.0"}</span>
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        {queue.tasks.some(t => t.manual_position !== null) && <button className="button" onClick={() => void run("reset_all_pins")}>Reset Order</button>}
+        <WeightTunerDropdown weights={weights} onSave={saveWeights} />
+      </div>
+    </header>
+    {error && <div role="alert" className="flex items-center justify-between border-b border-red-900 bg-red-950 px-6 py-2 text-sm text-red-200">
+      <span>{error}</span><button className="ml-4" onClick={() => setError("")} aria-label="Dismiss error">×</button>
+    </div>}
+    <main className="flex min-h-0 flex-1">
+      <aside className="w-80 shrink-0 overflow-y-auto border-r border-zinc-800 p-4"><QuickAddSidebar onAdd={(task: NewTask) => run("add_task", { ...task })} /></aside>
+      <section className="min-w-0 flex-1 overflow-auto p-6">
+        <div className="mb-5"><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
+        <TaskQueueTable tasks={queue.tasks} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} />
+      </section>
+    </main>
+  </div>;
+}
