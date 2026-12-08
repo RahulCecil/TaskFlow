@@ -17,3 +17,17 @@ export function relativeDeadline(deadline: string, now: number): string {
   const minutes = Math.ceil(remaining / 60000);
   return `in ${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`;
 }
+
+const MS_PER_DAY = 86_400_000;
+
+export function daysInQueue(createdAt: string, now: number): number {
+  const createdMs = new Date(createdAt).getTime();
+  if (Number.isNaN(createdMs)) return 0;
+  return Math.max(0, Math.floor((now - createdMs) / MS_PER_DAY));
+}
+
+export function formatCreatedDate(createdAt: string): string {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}

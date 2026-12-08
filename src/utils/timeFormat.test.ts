@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, parseDuration, relativeDeadline } from "./timeFormat";
+import { daysInQueue, formatCreatedDate, formatDuration, parseDuration, relativeDeadline } from "./timeFormat";
 
 describe("time formatting", () => {
   it("uses unambiguous 24-hour duration strings", () => {
@@ -12,5 +12,10 @@ describe("time formatting", () => {
   it("shows future and overdue deadlines", () => {
     expect(relativeDeadline("2025-01-01T02:15:00Z", Date.parse("2025-01-01T00:00:00Z"))).toBe("in 2h 15m");
     expect(relativeDeadline("2025-01-01T00:00:00Z", Date.parse("2025-01-01T00:00:00Z"))).toBe("OVERDUE");
+  });
+  it("computes days in queue and formats created date", () => {
+    expect(daysInQueue("2025-01-01T00:00:00Z", Date.parse("2025-01-04T12:00:00Z"))).toBe(3);
+    expect(daysInQueue("2025-01-05T00:00:00Z", Date.parse("2025-01-04T00:00:00Z"))).toBe(0);
+    expect(formatCreatedDate("invalid")).toBe("Unknown");
   });
 });
