@@ -13,7 +13,7 @@ fn default_no_deadline_coord() -> f64 {
 }
 
 fn default_deadline_tau_mins() -> f64 {
-    720.0
+    360.0
 }
 
 fn default_age_tau_mins() -> f64 {
@@ -86,14 +86,14 @@ impl Default for WeightsConfig {
         Self {
             w_urgency: 0.36,
             w_duration: 0.36,
-            w_deadline: 0.24,
+            w_deadline: 0.42,
             w_importance: default_w_importance(),
             w_age: default_w_age(),
             no_deadline_coord: default_no_deadline_coord(),
             deadline_tau_mins: default_deadline_tau_mins(),
             age_tau_mins: default_age_tau_mins(),
             congestion_minutes: 480,
-            critical_buffer_mins: 60,
+            critical_buffer_mins: 180,
         }
     }
 }

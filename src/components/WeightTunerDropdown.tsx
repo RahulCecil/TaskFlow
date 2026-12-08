@@ -3,7 +3,7 @@ import { SlidersHorizontal } from "lucide-react";
 import type { WeightsConfig } from "../types";
 import { useClickOutside } from "../utils/useClickOutside";
 
-const defaults: WeightsConfig = { w_urgency: 0.36, w_duration: 0.36, w_deadline: 0.24, w_importance: 0.20, congestion_minutes: 480, critical_buffer_mins: 60 };
+const defaults: WeightsConfig = { w_urgency: 0.36, w_duration: 0.36, w_deadline: 0.42, w_importance: 0.20, congestion_minutes: 480, critical_buffer_mins: 180 };
 const sliders = [["w_urgency", "Urgency"], ["w_duration", "Duration"], ["w_deadline", "Deadline"], ["w_importance", "Importance"]] as const;
 
 export default function WeightTunerDropdown({ weights, onSave }: { weights: WeightsConfig | null; onSave: (weights: WeightsConfig) => void }) {
