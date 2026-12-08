@@ -2,7 +2,7 @@ import { useState } from "react";
 import DurationPicker from "./DurationPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import type { Importance } from "../types";
-import { MAX_COMMENT_LENGTH } from "../constants";
+import { MAX_COMMENT_LENGTH, MAX_TAGS_PER_TASK } from "../constants";
 import { parseDuration } from "../utils/timeFormat";
 
 export interface NewTask {
@@ -15,7 +15,6 @@ export interface NewTask {
   tags: string[];
 }
 
-const MAX_TAGS_PER_TASK = 3;
 const MAX_TAG_LENGTH = 24;
 const SUGGESTION_LIMIT = 8;
 

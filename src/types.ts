@@ -1,4 +1,5 @@
 export type Importance = "high" | "medium" | "low";
+export type TagFilterMode = "and" | "or";
 
 export interface ScoreBreakdown {
   c_urgency: number;

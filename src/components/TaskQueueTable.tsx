@@ -3,8 +3,8 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, us
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Check, CheckCircle2, Flame, GripVertical, Pencil, Pin, Trash2, X } from "lucide-react";
-import type { Importance, Task } from "../types";
-import { MAX_COMMENT_LENGTH } from "../constants";
+import type { Importance, TagFilterMode, Task } from "../types";
+import { MAX_COMMENT_LENGTH, MAX_TAGS_PER_TASK } from "../constants";
 import { daysInQueue, formatCreatedDate, formatDuration, parseDuration, relativeDeadline } from "../utils/timeFormat";
 import DeadlinePicker from "./DeadlinePicker";
 import DurationPicker from "./DurationPicker";
@@ -22,6 +22,7 @@ interface TaskUpdate {
 interface Props {
   tasks: Task[];
   activeTags: string[];
+  tagFilterMode: TagFilterMode;
   knownTags: string[];
   now: number;
   onReorder: (id: string, index: number) => void;
@@ -61,7 +62,6 @@ function toLocalDeadlineInput(deadline: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const MAX_TAGS_PER_TASK = 3;
 const MAX_TAG_LENGTH = 24;
 const SUGGESTION_LIMIT = 6;
 
@@ -189,7 +189,7 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: 
   </tr>;
 }
 
-export default function TaskQueueTable({ tasks, activeTags, knownTags, now, onReorder, onAction, onImportance, onUpdate }: Props) {
+export default function TaskQueueTable({ tasks, activeTags, tagFilterMode, knownTags, now, onReorder, onAction, onImportance, onUpdate }: Props) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   function dragEnd({ active, over }: DragEndEvent) {
     if (over && active.id !== over.id) {
@@ -199,7 +199,9 @@ export default function TaskQueueTable({ tasks, activeTags, knownTags, now, onRe
   }
   if (!tasks.length) return <div className="rounded-lg border border-dashed border-zinc-800 py-20 text-center text-sm text-zinc-500">Your queue is empty. Add a task to get started.</div>;
   const fullIndex = new Map(tasks.map((task, index) => [task.id, index]));
-  const visible = activeTags.length ? tasks.filter(t => activeTags.every(tag => t.tags.includes(tag))) : tasks;
+  const visible = activeTags.length
+    ? tasks.filter(t => tagFilterMode === "and" ? activeTags.every(tag => t.tags.includes(tag)) : activeTags.some(tag => t.tags.includes(tag)))
+    : tasks;
   if (!visible.length) return <div className="rounded-lg border border-dashed border-zinc-800 py-20 text-center text-sm text-zinc-500">No tasks match the selected tags.</div>;
   return <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
     <SortableContext items={visible.map(t => t.id)} strategy={verticalListSortingStrategy}>

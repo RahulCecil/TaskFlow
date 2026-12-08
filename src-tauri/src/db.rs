@@ -580,15 +580,25 @@ mod tests {
             .add("Tagged".into(), 30, 5, "medium", None, "".into(), vec![" Work ".into(), "work".into(), "Health".into()])
             .unwrap();
         assert_eq!(queue.tasks[0].tags, vec!["health", "work"]);
+        let id = queue.tasks[0].id.clone();
+        let five = vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into()];
+        let six = vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into(), "f".into()];
+        let added = store.add("Five".into(), 30, 5, "medium", None, "".into(), five.clone()).unwrap();
+        assert_eq!(added.tasks.iter().find(|t| t.title == "Five").unwrap().tags, five);
+        let updated = store.update(&id, "Tagged".into(), 30, 5, "medium", None, "".into(), five.clone()).unwrap();
+        assert_eq!(updated.tasks.iter().find(|t| t.id == id).unwrap().tags, five);
         assert!(store
-            .add("Too many".into(), 30, 5, "medium", None, "".into(), vec!["a".into(), "b".into(), "c".into(), "d".into()])
+            .add("Too many".into(), 30, 5, "medium", None, "".into(), six.clone())
             .is_err());
+        assert!(store.update(&id, "Tagged".into(), 30, 5, "medium", None, "".into(), six).is_err());
+        assert_eq!(store.queue().unwrap().tasks.iter().find(|t| t.id == id).unwrap().tags, five);
         assert!(store
             .add("Long".into(), 30, 5, "medium", None, "".into(), vec!["x".repeat(MAX_TAG_LENGTH + 1)])
             .is_err());
-        assert_eq!(store.tags().unwrap(), vec!["health", "work"]);
-        let id = queue.tasks[0].id.clone();
+        assert_eq!(store.tags().unwrap(), five);
         store.change(&id, "delete").unwrap();
+        let remaining = store.queue().unwrap().tasks[0].id.clone();
+        store.change(&remaining, "delete").unwrap();
         assert!(store.tags().unwrap().is_empty());
         drop(store);
         fs::remove_dir_all(dir).unwrap();

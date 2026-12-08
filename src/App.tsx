@@ -7,7 +7,7 @@ import TaskQueueTable from "./components/TaskQueueTable";
 import CompletedTasksTable from "./components/CompletedTasksTable";
 import TagFilterDropdown from "./components/TagFilterDropdown";
 import WeightTunerDropdown from "./components/WeightTunerDropdown";
-import type { QueueResponse, Task, WeightsConfig } from "./types";
+import type { QueueResponse, TagFilterMode, Task, WeightsConfig } from "./types";
 import { formatTotalDuration } from "./utils/timeFormat";
 
 const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0 };
@@ -21,6 +21,7 @@ export default function App() {
   const [weights, setWeights] = useState<WeightsConfig | null>(null);
   const [knownTags, setKnownTags] = useState<string[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [tagFilterMode, setTagFilterMode] = useState<TagFilterMode>("and");
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [showHistory, setShowHistory] = useState(false);
@@ -164,14 +165,14 @@ export default function App() {
           ) : (
             <>
               <div><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
-              <TagFilterDropdown tags={queueTags} activeTags={filterTags} onToggle={toggleTag} onClear={() => setActiveTags([])} />
+              <TagFilterDropdown tags={queueTags} activeTags={filterTags} mode={tagFilterMode} onModeChange={setTagFilterMode} onToggle={toggleTag} onClear={() => setActiveTags([])} />
             </>
           )}
         </div>
         {showHistory ? (
           <CompletedTasksTable tasks={completedTasks} onDelete={id => void deleteCompletedTask(id)} />
         ) : (
-          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} knownTags={knownTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
+          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} tagFilterMode={tagFilterMode} knownTags={knownTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
         )}
       </section>
     </main>
