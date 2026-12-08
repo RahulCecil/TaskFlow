@@ -228,6 +228,66 @@ impl Store {
         self.queue()
     }
 
+    pub fn completed_tasks(&mut self) -> Result<Vec<Task>, String> {
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        let mut tasks = {
+            let mut statement = tx.prepare("SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position FROM tasks WHERE status='completed' ORDER BY created_at DESC").map_err(|e| e.to_string())?;
+            let rows = statement
+                .query_map([], |r| {
+                    Ok(Task {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        duration_minutes: r.get(2)?,
+                        urgency: r.get(3)?,
+                        importance: r.get(4)?,
+                        deadline: r.get(5)?,
+                        comments: r.get(6)?,
+                        tags: Vec::new(),
+                        created_at: r.get(7)?,
+                        status: r.get(8)?,
+                        is_top3_locked: r.get(9)?,
+                        manual_position: r.get(10)?,
+                        breakdown: None,
+                    })
+                })
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?
+        };
+        let mut tags_by_task: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut statement = tx
+                .prepare("SELECT tt.task_id, tt.tag FROM task_tags tt JOIN tasks t ON t.id = tt.task_id WHERE t.status='completed' ORDER BY tt.tag")
+                .map_err(|e| e.to_string())?;
+            let rows = statement
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (task_id, tag) = row.map_err(|e| e.to_string())?;
+                tags_by_task.entry(task_id).or_default().push(tag);
+            }
+        }
+        for task in &mut tasks {
+            task.tags = tags_by_task.remove(&task.id).unwrap_or_default();
+        }
+        Ok(tasks)
+    }
+
+    pub fn delete_completed(&mut self, id: &str) -> Result<Vec<Task>, String> {
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        if tx
+            .execute("DELETE FROM tasks WHERE id=?1 AND status='completed'", [id])
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            return Err("Task not found".into());
+        }
+        tx.execute("DELETE FROM task_tags WHERE task_id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        self.completed_tasks()
+    }
+
     pub fn change(&mut self, id: &str, action: &str) -> Result<QueueResponse, String> {
         let sql = match action {
             "complete" => "UPDATE tasks SET status='completed',manual_position=NULL,is_top3_locked=0 WHERE id=?1 AND status='active'",

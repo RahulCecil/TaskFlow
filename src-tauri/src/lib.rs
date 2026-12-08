@@ -3,7 +3,7 @@ mod models;
 mod scorer;
 
 use db::Store;
-use models::{QueueResponse, WeightsConfig};
+use models::{QueueResponse, Task, WeightsConfig};
 use std::sync::{Mutex, MutexGuard};
 use tauri::{Manager, State};
 
@@ -19,6 +19,16 @@ fn store<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Store>, St
 #[tauri::command]
 fn get_queue(state: State<'_, AppState>) -> Result<QueueResponse, String> {
     store(&state)?.queue()
+}
+
+#[tauri::command]
+fn get_completed_tasks(state: State<'_, AppState>) -> Result<Vec<Task>, String> {
+    store(&state)?.completed_tasks()
+}
+
+#[tauri::command]
+fn delete_completed_task(state: State<'_, AppState>, id: String) -> Result<Vec<Task>, String> {
+    store(&state)?.delete_completed(&id)
 }
 
 #[tauri::command]
@@ -98,6 +108,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_queue,
+            get_completed_tasks,
+            delete_completed_task,
             add_task,
             list_tags,
             complete_task,

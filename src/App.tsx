@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { arrayMove } from "@dnd-kit/sortable";
+import { History } from "lucide-react";
 import QuickAddSidebar, { type NewTask } from "./components/QuickAddSidebar";
 import TaskQueueTable from "./components/TaskQueueTable";
+import CompletedTasksTable from "./components/CompletedTasksTable";
 import TagFilterDropdown from "./components/TagFilterDropdown";
 import WeightTunerDropdown from "./components/WeightTunerDropdown";
-import type { QueueResponse, WeightsConfig } from "./types";
+import type { QueueResponse, Task, WeightsConfig } from "./types";
 import { formatDuration } from "./utils/timeFormat";
 
 const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0 };
@@ -17,6 +19,8 @@ export default function App() {
   const [activeTags, setActiveTags] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
+  const [showHistory, setShowHistory] = useState(false);
+  const [completedTasks, setCompletedTasks] = useState<Task[]>([]);
   const pending = useRef<Promise<void>>(Promise.resolve());
 
   const refreshTags = useCallback(() => {
@@ -74,6 +78,26 @@ export default function App() {
   function saveWeights(next: WeightsConfig) {
     void run("save_weights", { weights: next });
   }
+  async function toggleHistory() {
+    const next = !showHistory;
+    setShowHistory(next);
+    if (next) {
+      try {
+        setCompletedTasks(await invoke<Task[]>("get_completed_tasks"));
+        setError("");
+      } catch (e) {
+        setError(String(e));
+      }
+    }
+  }
+  async function deleteCompletedTask(id: string) {
+    try {
+      setCompletedTasks(await invoke<Task[]>("delete_completed_task", { id }));
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
   return <div className="flex h-screen min-w-[960px] flex-col bg-zinc-950 text-zinc-100 tabular-nums">
     <header className="flex h-16 shrink-0 items-center gap-5 border-b border-zinc-800 px-6">
       <h1 className="text-lg font-semibold tracking-tight">TaskFlow</h1>
@@ -82,7 +106,17 @@ export default function App() {
         Total Time: <span className="text-zinc-100">{formatDuration(queue.total_duration_mins)}</span>
       </div>
       <div className="ml-auto flex items-center gap-2">
-        {queue.tasks.some(t => t.manual_position !== null) && <button className="button" onClick={() => void run("reset_all_pins")}>Reset Order</button>}
+        {!showHistory && queue.tasks.some(t => t.manual_position !== null) && <button className="button" onClick={() => void run("reset_all_pins")}>Reset Order</button>}
+        <button
+          type="button"
+          className={`icon-button ${showHistory ? "text-ubuntu-400" : ""}`}
+          aria-label="Toggle completed tasks history"
+          aria-pressed={showHistory}
+          title={showHistory ? "Back to task queue" : "Completed tasks history"}
+          onClick={() => void toggleHistory()}
+        >
+          <History size={18} />
+        </button>
         <WeightTunerDropdown weights={weights} onSave={saveWeights} />
       </div>
     </header>
@@ -93,10 +127,20 @@ export default function App() {
       <aside className="w-80 shrink-0 overflow-y-auto border-r border-zinc-800 p-4"><QuickAddSidebar knownTags={knownTags} onAdd={addTask} /></aside>
       <section className="min-w-0 flex-1 overflow-auto p-6">
         <div className="mb-5 flex items-start justify-between gap-4">
-          <div><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
-          <TagFilterDropdown tags={queueTags} activeTags={filterTags} onToggle={toggleTag} onClear={() => setActiveTags([])} />
+          {showHistory ? (
+            <div><h2 className="font-semibold">Completed tasks</h2><p className="mt-1 text-xs text-zinc-500">History of tasks you have completed.</p></div>
+          ) : (
+            <>
+              <div><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
+              <TagFilterDropdown tags={queueTags} activeTags={filterTags} onToggle={toggleTag} onClear={() => setActiveTags([])} />
+            </>
+          )}
         </div>
-        <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} />
+        {showHistory ? (
+          <CompletedTasksTable tasks={completedTasks} onDelete={id => void deleteCompletedTask(id)} />
+        ) : (
+          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} />
+        )}
       </section>
     </main>
   </div>;
