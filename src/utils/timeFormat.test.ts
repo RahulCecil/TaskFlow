@@ -11,6 +11,7 @@ describe("time formatting", () => {
   });
   it("shows future and overdue deadlines", () => {
     expect(relativeDeadline("2025-01-01T02:15:00Z", Date.parse("2025-01-01T00:00:00Z"))).toBe("in 2h 15m");
+    expect(relativeDeadline("2025-01-03T04:05:00Z", Date.parse("2025-01-01T00:00:00Z"))).toBe("in 2d 04h 05m");
     expect(relativeDeadline("2025-01-01T00:00:00Z", Date.parse("2025-01-01T00:00:00Z"))).toBe("OVERDUE");
   });
   it("computes days in queue and formats created date", () => {

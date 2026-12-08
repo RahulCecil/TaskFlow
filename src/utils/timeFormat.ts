@@ -14,8 +14,12 @@ export function parseDuration(value: string): number | null {
 export function relativeDeadline(deadline: string, now: number): string {
   const remaining = new Date(deadline).getTime() - now;
   if (remaining <= 0) return "OVERDUE";
-  const minutes = Math.ceil(remaining / 60000);
-  return `in ${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`;
+  const totalMinutes = Math.ceil(remaining / 60000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `in ${days}d ${pad(hours)}h ${pad(minutes)}m`;
+  return `in ${hours}h ${pad(minutes)}m`;
 }
 
 const MS_PER_DAY = 86_400_000;
