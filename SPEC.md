@@ -115,12 +115,21 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScoreBreakdown {
-    pub urgency_pts: f64,
-    pub duration_pts: f64,
-    pub deadline_pts: f64,
-    pub importance_pts: f64,
-    pub congestion_adj: f64,
-    pub total_score: f64,
+    // Normalized coordinates in [0.0, 1.0] (0.0 = singularity, 1.0 = outer rim)
+    pub c_urgency: f64,
+    pub c_duration: f64,
+    pub c_deadline: f64,
+    pub c_importance: f64,
+    pub c_age: f64,
+    // Weighted axial pulls (w_k * c_k)
+    pub pull_urgency: f64,
+    pub pull_duration: f64,
+    pub pull_deadline: f64,
+    pub pull_importance: f64,
+    pub pull_age: f64,
+    // Euclidean distance to origin (lower = closer to singularity)
+    pub radial_distance: f64,
+    pub is_congestion_stretched: bool,
     pub is_deadline_critical: bool,
 }
 
@@ -149,6 +158,14 @@ pub struct WeightsConfig {
     pub w_deadline: f64,             // default: 0.24
     #[serde(default = "default_w_importance")]
     pub w_importance: f64,           // default: 0.20 (serde default, so older weights.json files still load)
+    #[serde(default = "default_w_age")]
+    pub w_age: f64,                  // default: 0.15 (anti-stagnation axis)
+    #[serde(default = "default_no_deadline_coord")]
+    pub no_deadline_coord: f64,      // default: 0.45 (deadline coordinate for tasks without a deadline)
+    #[serde(default = "default_deadline_tau_mins")]
+    pub deadline_tau_mins: f64,      // default: 720.0 (deadline fall-in scale)
+    #[serde(default = "default_age_tau_mins")]
+    pub age_tau_mins: f64,           // default: 4320.0 (72h age decay scale)
     pub congestion_minutes: i32,     // default: 480 (8h daily capacity threshold)
     pub critical_buffer_mins: i64,   // default: 60 (buffer before deadline triggers critical override)
 }
@@ -160,6 +177,10 @@ impl Default for WeightsConfig {
             w_duration: 0.36,
             w_deadline: 0.24,
             w_importance: default_w_importance(), // 0.20
+            w_age: default_w_age(),               // 0.15
+            no_deadline_coord: default_no_deadline_coord(),
+            deadline_tau_mins: default_deadline_tau_mins(),
+            age_tau_mins: default_age_tau_mins(),
             congestion_minutes: 480,
             critical_buffer_mins: 60,
         }
@@ -174,32 +195,33 @@ pub struct QueueResponse {
 }
 ```
 
-`WeightsConfig::validate()` rejects any of the four weights that is not finite or outside `0.0..=1.0`, a non-positive `congestion_minutes`, and a negative `critical_buffer_mins`. Both `save_weights` and loading `weights.json` call it.
+`WeightsConfig::validate()` rejects any of the six weights (`w_urgency`, `w_duration`, `w_deadline`, `w_importance`, `w_age`, `no_deadline_coord`) that is not finite or outside `0.0..=1.0`, a `deadline_tau_mins` or `age_tau_mins` that is not finite or not positive, a non-positive `congestion_minutes`, and a negative `critical_buffer_mins`. Both `save_weights` and loading `weights.json` call it.
 
 ---
 
 ## 5. Deterministic Scoring & Queue Engine (`src-tauri/src/scorer.rs`)
 
 ### Algorithm Rules
-1. **Running Queue Statistics:** Compute $N$ (`active` count), $D_{\text{total}} = \sum d_i$.
-2. **Normalized Component Scores ($[0, 100]$):**
-   - **Urgency:** $\hat{U}_i = \frac{u_i}{10} \times 100$
-   - **Throughput Duration Bias:** $\hat{D}_i = \left(1.0 - \frac{d_i}{\max(D_{\text{total}}, 1)}\right) \times 100$ (if $N \le 1$, $\hat{D}_i = 50.0$)
-   - **Real-Time Deadline Pressure:** Let $\Delta t = (\text{deadline}_i - \text{now})$ in minutes:
-     - No deadline (or unparseable deadline): $\hat{T}_i = 0$
-     - $\Delta t \le d_i + \text{critical\_buffer\_mins}$ (includes overdue): $\hat{T}_i = 100.0$ and `is_deadline_critical = true`
-     - Otherwise: $\hat{T}_i = 100.0 \times \exp\left(-\frac{\max(\Delta t - d_i, 0)}{720.0}\right)$ (ramps sharply within 12h)
-   - **Importance:** $\hat{I}_i = 100$ (`high`), $50$ (`medium`, also used for any unrecognized value), $0$ (`low`)
-   - **Weighted points:** $\text{urgency\_pts} = w_{\text{urgency}}\hat{U}_i$, $\text{duration\_pts} = w_{\text{duration}}\hat{D}_i$, $\text{deadline\_pts} = w_{\text{deadline}}\hat{T}_i$, $\text{importance\_pts} = w_{\text{importance}}\hat{I}_i$.
-   - **Congestion Modifier:** If $D_{\text{total}} > \text{congestion\_minutes}$ and $d_i > 90$ and $u_i < 8$ and `!is_deadline_critical`, `congestion_adj = -15.0`; otherwise `0.0`. This favors smaller tasks clearing bottlenecks first.
-   - **Total score:** $\text{total\_score} = \max(0, \text{urgency\_pts} + \text{duration\_pts} + \text{deadline\_pts} + \text{importance\_pts} + \text{congestion\_adj})$.
-3. **Ordering Precedence (Deterministic):** `build_ordered_queue` partitions active tasks into three groups, then builds the list as follows:
+1. **Queue Statistics:** $D_{\text{total}} = \sum d_i$ over active tasks.
+2. **Normalized coordinates ($c_k \in [0, 1]$, $0$ = singularity):**
+   - **Urgency:** $c_{\text{urg}} = 1 - \frac{\text{clamp}(u_i, 1, 10) - 1}{9}$
+   - **Duration:** $c_{\text{dur}} = \frac{d_i}{d_i + D_{\text{ref}}}$, $D_{\text{ref}} = \max(\text{congestion\_minutes}, 1)$
+   - **Importance:** $0.0$ (`high`), $0.5$ (`medium`, also any unrecognized value), $1.0$ (`low`)
+   - **Deadline:** Let $s_i = (\text{deadline}_i - \text{now}) - d_i$ in minutes.
+     - No deadline (or unparseable): $c_{\text{ddl}} = \text{no\_deadline\_coord}$ (`0.45`)
+     - $s_i \le \text{critical\_buffer\_mins}$ (includes overdue): $c_{\text{ddl}} = 0.0$ and `is_deadline_critical = true`
+     - Otherwise: $c_{\text{ddl}} = 1 - \exp\left(-\frac{s_i - \text{critical\_buffer\_mins}}{\text{deadline\_tau\_mins}}\right)$
+   - **Age:** $a_i = \max(\text{minutes since created\_at}, 0)$, $c_{\text{age}} = \exp\left(-\frac{a_i}{\text{age\_tau\_mins}}\right)$
+3. **Weighted pulls and radial distance:** $p_k = w_k c_k$, where $w_{\text{age}} = \text{w\_age}$ (default `0.15`). The duration weight is stretched by $1.25\times$ (capped at $1.0$) when $D_{\text{total}} > \text{congestion\_minutes}$ and $d_i > 90$ and $u_i < 8$ and `!is_deadline_critical` (`is_congestion_stretched = true`).
+   $$R_i = \sqrt{p_{\text{urg}}^2 + p_{\text{dur}}^2 + p_{\text{ddl}}^2 + p_{\text{imp}}^2 + p_{\text{age}}^2}$$
+   A zero weight collapses that axis's pull to $0$.
+4. **Ordering Precedence (Deterministic):** `build_ordered_queue` partitions active tasks into three groups, then builds the list as follows:
    - **Tier 1 — Critical Deadlines:** Tasks with `is_deadline_critical == true` sort by parsed deadline ascending, then `created_at`, then `id`. They are placed first, ahead of every pin, even if manually pinned.
-   - **Tier 2 — Dynamic Queue:** All remaining unpinned tasks sort by `total_score` descending, then `created_at` ascending, then `id`.
+   - **Tier 2 — Dynamic Queue:** All remaining unpinned tasks sort by `radial_distance` ascending (smaller = closer to singularity), then `created_at` ascending, then `id`.
    - **Manual User Pins (`manual_position` is set):** Pinned tasks are inserted into the Tier 1 + Tier 2 list at index `manual_position - 1`, clamped to the range `[critical_count, len]`, so a pin never moves above a critical task. Pins are processed in ascending `manual_position`.
    - **Top 3:** After ordering, `is_top3_locked = (index < 3)` is recomputed for every row and persisted by `get_queue()`. It is a display flag ("Active Focus"), not a lock.
 
-The reference implementation is [scorer.rs](src-tauri/src/scorer.rs) (`score_task` and `build_ordered_queue`). Its unit tests cover base scoring, deadline boundaries and the congestion exemption, critical deadlines preempting pins, and importance tie-breaks.
+The reference implementation is [scorer.rs](src-tauri/src/scorer.rs) (`score_task` and `build_ordered_queue`). Its unit tests cover radial ordering by urgency, duration and importance, deadline pull and critical buffer, the no-deadline equilibrium, the age axis, the congestion stretch, zero-weight collapse, critical deadlines preempting pins, and importance ordering.
 
 ---
 
@@ -259,13 +281,13 @@ Expose these `#[tauri::command]` endpoints:
      - **Urgency** (`X/10`)
      - **Importance** (clickable badge `High` / `Medium` / `Low`; each click cycles High → Medium → Low → High via `set_importance`)
      - **Deadline** (relative countdown e.g. `"in 2h 15m"` or `"OVERDUE"`, highlighted red if critical)
-     - **Score** (`breakdown.total_score.toFixed(1)`; a native `title` tooltip lists `Urgency`, `Duration`, `Deadline`, `Importance`, and `Congestion` points)
+     - **Radius** (`breakdown.radial_distance.toFixed(3)`, lower = closer to singularity; a native `title` tooltip lists the radial distance, and each axis's pull and coordinate, plus a congestion-stretch line when active)
      - **Actions:** Complete (`CheckCircle2`) & Delete (`Trash2`)
    - **Tag Filter:** A `Filter` icon button at the top right of the "Task queue" section header opens `TagFilterDropdown`. It lists the tags present on tasks in the current queue as chips; clicking a chip toggles it on or off. Multiple active tags use AND logic (a task must have every active tag). The icon shows the number of active tags, and a `Clear` button resets them. When no task matches, the table shows "No tasks match the selected tags."
 3. **`WeightTunerDropdown.tsx`:**
-   - Popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_deadline`, and `w_importance`, a numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. `critical_buffer_mins` has no UI control; it is only read from and written to `weights.json`.
+   - Popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_deadline`, and `w_importance`, a numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. `critical_buffer_mins` and the background fields (`w_age`, `no_deadline_coord`, `deadline_tau_mins`, `age_tau_mins`) have no UI control; they are only read from and written to `weights.json`.
    - Changes are debounced (`150ms`) into `invoke("save_weights")`. The backend returns the recalculated queue, so the whole queue reorders, not only lower slots.
-   - **Known mismatch:** the component's `defaults` constant sets `w_importance: 0.24`, but the Rust default is `0.20` (see section 4). "Reset Defaults" therefore writes 0.24.
+   - "Reset Defaults" writes the UI defaults (`w_importance: 0.20`, matching Rust) over the current weights object, so background fields are preserved.
 ---
 
 ## 8. Windows Build & Verification Commands (PowerShell)

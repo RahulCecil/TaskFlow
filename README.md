@@ -15,6 +15,15 @@ Tasks and settings are stored locally in `%APPDATA%\com.taskflow.app\` as
 `tasks.db` and `weights.json`. Removing a task deletes it and its tags; completing
 a task keeps it in the database with completed status.
 
+## The Math
+
+Instead of adding up static points, TaskFlow maps every active task into a multi-dimensional priority space where the **origin represents immediate execution**—the singularity at the top of your queue.
+
+- **Five Dimensions of Priority:** Each task is positioned across five normalized axes: **urgency**, **duration**, **deadline proximity**, **importance**, and **dwell time** (how long a task has been waiting).
+- **Radial Ordering:** The queue is ordered by each task's weighted Euclidean distance to the origin. The smaller the radius, the closer the task is to the top.
+- **Gravitational Deadlines:** As a task's deadline approaches, its pull toward the origin accelerates non-linearly. Tasks without a deadline sit at an intermediate equilibrium, letting their other attributes decide when they rise.
+- **Dynamic Balance & Zero Stagnation:** Your **Weights** sliders stretch or compress individual dimensions in real time, while queue congestion subtly favors shorter tasks to clear bottlenecks—and dwell time ensures older tasks steadily spiral inward so nothing stays stuck forever.
+
 ## Requirements
 
 Windows 10/11, Microsoft Edge WebView2, Node.js 22.12 or newer, Rust with the

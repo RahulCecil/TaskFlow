@@ -21,6 +21,22 @@ const importanceStyle: Record<Importance, string> = {
   low: "border-zinc-600 bg-zinc-800 text-zinc-400",
 };
 
+function tooltip(task: Task): string {
+  const b = task.breakdown;
+  if (!b) return "";
+  return [
+    `Radial Distance: ${b.radial_distance.toFixed(3)} (lower = closer)`,
+    `Urgency pull: ${b.pull_urgency.toFixed(3)} (coord ${b.c_urgency.toFixed(2)})`,
+    `Duration pull: ${b.pull_duration.toFixed(3)} (coord ${b.c_duration.toFixed(2)})`,
+    `Deadline pull: ${b.pull_deadline.toFixed(3)} (coord ${b.c_deadline.toFixed(2)})`,
+    `Importance pull: ${b.pull_importance.toFixed(3)} (coord ${b.c_importance.toFixed(2)})`,
+    `Age pull: ${b.pull_age.toFixed(3)} (coord ${b.c_age.toFixed(2)})`,
+    b.is_congestion_stretched ? "Congestion stretch active (1.25x duration axis)" : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 function Row({ task, index, now, onAction, onImportance }: { task: Task; index: number; now: number } & Pick<Props, "onAction" | "onImportance">) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   const b = task.breakdown;
@@ -42,7 +58,7 @@ function Row({ task, index, now, onAction, onImportance }: { task: Task; index: 
     <td className="whitespace-nowrap px-2 tabular-nums text-zinc-400">
       <span className="cursor-help underline decoration-dotted underline-offset-4" title={`Created ${formatCreatedDate(task.created_at)}`}>{daysInQueue(task.created_at, now)}d</span>
     </td>
-    <td className="px-2 tabular-nums">{b && <span className="cursor-help underline decoration-dotted underline-offset-4" title={`Urgency: ${b.urgency_pts.toFixed(1)}\nDuration: ${b.duration_pts.toFixed(1)}\nDeadline: ${b.deadline_pts.toFixed(1)}\nImportance: ${b.importance_pts.toFixed(1)}\nCongestion: ${b.congestion_adj.toFixed(1)}`}>{b.total_score.toFixed(1)}</span>}</td>
+    <td className="px-2 tabular-nums">{b && <span className="cursor-help underline decoration-dotted underline-offset-4" title={tooltip(task)}>{b.radial_distance.toFixed(3)}</span>}</td>
     <td className="whitespace-nowrap pl-2">
       <button className="icon-button hover:text-emerald-400" aria-label={`Complete ${task.title}`} onClick={() => onAction("complete_task", task.id)}><CheckCircle2 size={17} /></button>
       <button className="icon-button hover:text-red-400" aria-label={`Delete ${task.title}`} onClick={() => onAction("delete_task", task.id)}><Trash2 size={17} /></button>
@@ -65,8 +81,7 @@ export default function TaskQueueTable({ tasks, activeTags, now, onReorder, onAc
   return <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
     <SortableContext items={visible.map(t => t.id)} strategy={verticalListSortingStrategy}>
       <table className="w-full text-left text-sm">
-        <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Days in queue</th><th>Score</th><th>Actions</th></tr></thead>
-        <tbody>
+        <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Days in queue</th>        <th>Radius</th><th>Actions</th></tr></thead>        <tbody>
           <tr><td colSpan={9} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-ubuntu-400">ACTIVE FOCUS (TOP 3)</td></tr>
           {visible.map((task, position) => {
             const index = fullIndex.get(task.id) ?? position;
