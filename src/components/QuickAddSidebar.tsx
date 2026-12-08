@@ -58,8 +58,10 @@ export default function QuickAddSidebar({ onAdd, knownTags }: { onAdd: (task: Ne
   return <form onSubmit={submit} className="space-y-5">
     <div><h2 className="font-semibold">Quick add</h2><p className="mt-1 text-xs text-zinc-500">Capture a task and keep moving.</p></div>
     <div><label className="label" htmlFor="title">Task title</label><input id="title" className="field" placeholder="What needs doing?" value={title} onChange={e => setTitle(e.target.value)} /></div>
-    <div><span className="label">Expected duration</span><DurationPicker value={duration} onChange={setDuration} /></div>
-    <div><span className="label">Deadline</span><DeadlinePicker value={deadline} onChange={setDeadline} /></div>
+    <div className="grid grid-cols-2 gap-3">
+      <div><span className="label">Expected duration</span><DurationPicker value={duration} onChange={setDuration} /></div>
+      <div><span className="label">Deadline</span><DeadlinePicker value={deadline} onChange={setDeadline} /></div>
+    </div>
     <div><label className="label" htmlFor="urgency">Urgency <span className="float-right text-zinc-200">{urgency}/10</span></label>
       <input id="urgency" className="w-full accent-ubuntu-500" type="range" min="1" max="10" value={urgency} onChange={e => setUrgency(Number(e.target.value))} /></div>
     <fieldset><legend className="label">Importance</legend>
