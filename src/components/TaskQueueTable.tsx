@@ -3,7 +3,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { CheckCircle2, Flame, GripVertical, Pin, Trash2 } from "lucide-react";
 import type { Importance, Task } from "../types";
-import { formatDuration, relativeDeadline } from "../utils/timeFormat";
+import { daysInQueue, formatCreatedDate, formatDuration, relativeDeadline } from "../utils/timeFormat";
 
 interface Props {
   tasks: Task[];
@@ -39,6 +39,9 @@ function Row({ task, index, now, onAction, onImportance }: { task: Task; index: 
       title="Click to change importance" aria-label={`Importance of ${task.title}: ${task.importance}. Click to change`}
       onClick={() => onImportance(task.id, nextImportance[task.importance])}>{task.importance}</button></td>
     <td className={`whitespace-nowrap px-2 tabular-nums ${b?.is_deadline_critical ? "text-red-400" : "text-zinc-400"}`}>{task.deadline ? relativeDeadline(task.deadline, now) : "—"}</td>
+    <td className="whitespace-nowrap px-2 tabular-nums text-zinc-400">
+      <span className="cursor-help underline decoration-dotted underline-offset-4" title={`Created ${formatCreatedDate(task.created_at)}`}>{daysInQueue(task.created_at, now)}d</span>
+    </td>
     <td className="px-2 tabular-nums">{b && <span className="cursor-help underline decoration-dotted underline-offset-4" title={`Urgency: ${b.urgency_pts.toFixed(1)}\nDuration: ${b.duration_pts.toFixed(1)}\nDeadline: ${b.deadline_pts.toFixed(1)}\nImportance: ${b.importance_pts.toFixed(1)}\nCongestion: ${b.congestion_adj.toFixed(1)}`}>{b.total_score.toFixed(1)}</span>}</td>
     <td className="whitespace-nowrap pl-2">
       <button className="icon-button hover:text-emerald-400" aria-label={`Complete ${task.title}`} onClick={() => onAction("complete_task", task.id)}><CheckCircle2 size={17} /></button>
@@ -62,9 +65,9 @@ export default function TaskQueueTable({ tasks, activeTags, now, onReorder, onAc
   return <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
     <SortableContext items={visible.map(t => t.id)} strategy={verticalListSortingStrategy}>
       <table className="w-full text-left text-sm">
-        <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Score</th><th>Actions</th></tr></thead>
+        <thead><tr className="text-xs text-zinc-500"><th className="pb-3">Order</th><th>Task</th><th>Time</th><th>Urgency</th><th>Importance</th><th>Deadline</th><th>Days in queue</th><th>Score</th><th>Actions</th></tr></thead>
         <tbody>
-          <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-ubuntu-400">ACTIVE FOCUS (TOP 3)</td></tr>
+          <tr><td colSpan={9} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-ubuntu-400">ACTIVE FOCUS (TOP 3)</td></tr>
           {visible.map((task, position) => {
             const index = fullIndex.get(task.id) ?? position;
             const previous = position > 0 ? fullIndex.get(visible[position - 1].id) ?? 0 : -1;
@@ -79,6 +82,6 @@ export default function TaskQueueTable({ tasks, activeTags, now, onReorder, onAc
 
 function RowWithDivider(props: { task: Task; index: number; showLiveDivider: boolean; now: number } & Pick<Props, "onAction" | "onImportance">) {
   const { showLiveDivider, ...row } = props;
-  return <>{showLiveDivider && <tr><td colSpan={8} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-zinc-500">LIVE PRIORITY QUEUE</td></tr>}<Row {...row} /></>;
+  return <>{showLiveDivider && <tr><td colSpan={9} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-zinc-500">LIVE PRIORITY QUEUE</td></tr>}<Row {...row} /></>;
 }
 
