@@ -11,8 +11,12 @@ import type { QueueResponse, Task, WeightsConfig } from "./types";
 import { formatDuration } from "./utils/timeFormat";
 
 const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0 };
+const SIDEBAR_DEFAULT_WIDTH = 410;
+const SIDEBAR_MIN_WIDTH = 240;
+const SECTION_MIN_WIDTH = 480;
 
 export default function App() {
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH);
   const [queue, setQueue] = useState(empty);
   const [weights, setWeights] = useState<WeightsConfig | null>(null);
   const [knownTags, setKnownTags] = useState<string[]>([]);
@@ -98,6 +102,25 @@ export default function App() {
       setError(String(e));
     }
   }
+  function startSidebarResize(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    const maxWidth = Math.max(SIDEBAR_MIN_WIDTH, window.innerWidth - SECTION_MIN_WIDTH);
+    const onMove = (event: PointerEvent) => {
+      const next = startWidth + event.clientX - startX;
+      setSidebarWidth(Math.min(maxWidth, Math.max(SIDEBAR_MIN_WIDTH, next)));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
   return <div className="flex h-screen min-w-[960px] flex-col bg-zinc-950 text-zinc-100 tabular-nums">
     <header className="flex h-16 shrink-0 items-center gap-5 border-b border-zinc-800 px-6">
       <h1 className="text-lg font-semibold tracking-tight">TaskFlow</h1>
@@ -124,7 +147,16 @@ export default function App() {
       <span>{error}</span><button className="ml-4" onClick={() => setError("")} aria-label="Dismiss error">×</button>
     </div>}
     <main className="flex min-h-0 flex-1">
-      <aside className="w-80 shrink-0 overflow-y-auto border-r border-zinc-800 p-4"><QuickAddSidebar knownTags={knownTags} onAdd={addTask} /></aside>
+      <aside className="sidebar-scroll shrink-0 overflow-y-auto p-4" style={{ width: sidebarWidth }}><QuickAddSidebar knownTags={knownTags} onAdd={addTask} /></aside>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuenow={sidebarWidth}
+        className="w-1.5 shrink-0 cursor-col-resize touch-none bg-zinc-800 transition-colors hover:bg-ubuntu-500 active:bg-ubuntu-500"
+        onPointerDown={startSidebarResize}
+      />
       <section className="min-w-0 flex-1 overflow-auto p-6">
         <div className="mb-5 flex items-start justify-between gap-4">
           {showHistory ? (

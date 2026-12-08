@@ -8,6 +8,25 @@
   input, textarea, select { @apply bg-zinc-900 text-zinc-100; }
 }
 
+.sidebar-scroll {
+  scrollbar-color: #3f3f46 #000;
+  scrollbar-width: thin;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 8px;
+  background: #000;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: #000;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 4px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
 @layer components {
   .field { @apply w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm outline-none focus:border-ubuntu-400; }
   .label { @apply mb-1.5 block text-xs font-medium text-zinc-400; }
