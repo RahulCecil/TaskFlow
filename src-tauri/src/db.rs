@@ -325,6 +325,66 @@ impl Store {
         self.queue()
     }
 
+    pub fn update(
+        &mut self,
+        id: &str,
+        title: String,
+        duration: i32,
+        urgency: i32,
+        importance: &str,
+        deadline: Option<String>,
+        comments: String,
+        tags: Vec<String>,
+    ) -> Result<QueueResponse, String> {
+        let title = title.trim();
+        if title.is_empty() || duration <= 0 || !(1..=10).contains(&urgency) {
+            return Err("Enter a title, a positive duration, and urgency between 1 and 10.".into());
+        }
+        if !IMPORTANCE_LEVELS.contains(&importance) {
+            return Err("Importance must be high, medium, or low".into());
+        }
+        let tags = normalize_tags(tags)?;
+        let deadline = deadline
+            .map(|d| {
+                DateTime::parse_from_rfc3339(&d)
+                    .map(|dt| dt.with_timezone(&Utc).to_rfc3339())
+                    .map_err(|_| "Invalid deadline".to_string())
+            })
+            .transpose()?;
+        let other_duration: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(duration_minutes), 0) FROM tasks WHERE status='active' AND id != ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if other_duration + i64::from(duration) > i64::from(i32::MAX) {
+            return Err("Queue totals exceed the supported range".into());
+        }
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        let updated = tx
+            .execute(
+                "UPDATE tasks SET title=?1, duration_minutes=?2, urgency=?3, importance=?4, deadline=?5, comments=?6 WHERE id=?7 AND status='active'",
+                params![title, duration, urgency, importance, deadline, comments, id],
+            )
+            .map_err(|e| e.to_string())?;
+        if updated == 0 {
+            return Err("Task not found".into());
+        }
+        tx.execute("DELETE FROM task_tags WHERE task_id=?1", params![id])
+            .map_err(|e| e.to_string())?;
+        for tag in &tags {
+            tx.execute(
+                "INSERT INTO task_tags (task_id, tag) VALUES (?1, ?2)",
+                params![id, tag],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        self.queue()
+    }
+
     pub fn reset_pins(&mut self) -> Result<QueueResponse, String> {
         self.conn
             .execute(

@@ -71,6 +71,20 @@ fn set_importance(
     store(&state)?.set_importance(&id, &importance)
 }
 #[tauri::command]
+fn update_task(
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+    duration_minutes: i32,
+    urgency: i32,
+    importance: String,
+    deadline: Option<String>,
+    comments: String,
+    tags: Vec<String>,
+) -> Result<QueueResponse, String> {
+    store(&state)?.update(&id, title, duration_minutes, urgency, &importance, deadline, comments, tags)
+}
+#[tauri::command]
 fn reorder_task(
     state: State<'_, AppState>,
     id: String,
@@ -117,6 +131,7 @@ pub fn run() {
             reorder_task,
             unpin_task,
             set_importance,
+            update_task,
             reset_all_pins,
             get_weights,
             save_weights
