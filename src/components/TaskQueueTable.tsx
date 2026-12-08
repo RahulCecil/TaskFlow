@@ -167,7 +167,7 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: 
       {task.manual_position !== null && <button className="icon-button text-ubuntu-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
       {b?.is_deadline_critical && <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span>}
     </div></td>
-    <td className="min-w-36 py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 text-xs text-zinc-400">{task.comments}</div>}
+    <td className="min-w-36 max-w-64 break-words py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 line-clamp-2 text-xs text-zinc-400" title={task.comments}>{task.comments}</div>}
       {task.tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{task.tags.map(tag => <span key={tag} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">{tag}</span>)}</div>}</td>
     <td className="px-2 tabular-nums">{formatDuration(task.duration_minutes)}</td>
     <td className="px-2 tabular-nums">{task.urgency}/10</td>

@@ -8,7 +8,7 @@ import CompletedTasksTable from "./components/CompletedTasksTable";
 import TagFilterDropdown from "./components/TagFilterDropdown";
 import WeightTunerDropdown from "./components/WeightTunerDropdown";
 import type { QueueResponse, Task, WeightsConfig } from "./types";
-import { formatDuration } from "./utils/timeFormat";
+import { formatTotalDuration } from "./utils/timeFormat";
 
 const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0 };
 const SIDEBAR_DEFAULT_WIDTH = 410;
@@ -126,7 +126,7 @@ export default function App() {
       <h1 className="text-lg font-semibold tracking-tight">TaskFlow</h1>
       <div className="rounded-full border border-zinc-800 bg-zinc-900 px-4 py-1.5 text-xs text-zinc-400">
         Tasks: <span className="text-zinc-100">{queue.total_count}</span> <span className="mx-2 text-zinc-700">|</span>
-        Total Time: <span className="text-zinc-100">{formatDuration(queue.total_duration_mins)}</span>
+        Total Time: <span className="text-zinc-100">{formatTotalDuration(queue.total_duration_mins)}</span>
       </div>
       <div className="ml-auto flex items-center gap-2">
         {!showHistory && queue.tasks.some(t => t.manual_position !== null) && <button className="button" onClick={() => void run("reset_all_pins")}>Reset Order</button>}
