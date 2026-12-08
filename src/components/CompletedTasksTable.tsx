@@ -39,7 +39,7 @@ export default function CompletedTasksTable({ tasks, onDelete }: Props) {
           <tr key={task.id} className="border-b border-zinc-800">
             <td className="min-w-36 py-4 pr-4">
               <div className="font-medium text-zinc-200">{task.title}</div>
-              {task.comments && <div className="mt-1 text-xs text-zinc-400">{task.comments}</div>}
+              {task.comments && <div className="mt-1 whitespace-pre-line text-xs text-zinc-400">{task.comments}</div>}
               {task.tags.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {task.tags.map(tag => (

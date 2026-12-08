@@ -4,6 +4,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { Check, CheckCircle2, Flame, GripVertical, Pencil, Pin, Trash2, X } from "lucide-react";
 import type { Importance, Task } from "../types";
+import { MAX_COMMENT_LENGTH } from "../constants";
 import { daysInQueue, formatCreatedDate, formatDuration, parseDuration, relativeDeadline } from "../utils/timeFormat";
 import DeadlinePicker from "./DeadlinePicker";
 import DurationPicker from "./DurationPicker";
@@ -131,7 +132,8 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: 
       <td className="min-w-44 py-3 pr-4">
         <div className="flex flex-col gap-1.5">
           <input className="input py-1 text-sm" value={title} onChange={e => setTitle(e.target.value)} onKeyDown={onKeyDown} placeholder="Task title" autoFocus />
-          <input className="input py-1 text-xs text-zinc-300" value={comments} onChange={e => setComments(e.target.value)} onKeyDown={onKeyDown} placeholder="Comments" />
+          <textarea className="input w-full resize-none py-1 text-xs text-zinc-300" rows={2} maxLength={MAX_COMMENT_LENGTH} value={comments} onChange={e => setComments(e.target.value)} onKeyDown={e => { if (e.key === "Escape") setEditing(false); }} placeholder="Comments" aria-label="Comments" />
+          <span className="text-xs text-zinc-500">{comments.length}/{MAX_COMMENT_LENGTH}</span>
           {tags.length > 0 && <div className="flex flex-wrap gap-1">{tags.map(tag => <button type="button" key={tag} className="rounded-full border border-ubuntu-500 bg-ubuntu-500/20 px-2 py-0.5 text-[10px] text-ubuntu-200 hover:bg-ubuntu-500/30" aria-label={`Remove tag ${tag}`} onClick={() => setTags(tags.filter(t => t !== tag))}>{tag} ×</button>)}</div>}
           {tags.length < MAX_TAGS_PER_TASK && <>
             <input className="input py-1 text-xs text-zinc-300" placeholder="Type a tag and press Enter" maxLength={MAX_TAG_LENGTH} value={tagInput}
@@ -167,7 +169,7 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: 
       {task.manual_position !== null && <button className="icon-button text-ubuntu-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
       {b?.is_deadline_critical && <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span>}
     </div></td>
-    <td className="min-w-36 max-w-64 break-words py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 line-clamp-2 text-xs text-zinc-400" title={task.comments}>{task.comments}</div>}
+    <td className="min-w-36 max-w-64 break-words py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 line-clamp-2 whitespace-pre-line text-xs text-zinc-400" title={task.comments}>{task.comments}</div>}
       {task.tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{task.tags.map(tag => <span key={tag} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">{tag}</span>)}</div>}</td>
     <td className="px-2 tabular-nums">{formatDuration(task.duration_minutes)}</td>
     <td className="px-2 tabular-nums">{task.urgency}/10</td>
