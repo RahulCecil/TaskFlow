@@ -15,11 +15,8 @@ export default function DurationPicker({ value, onChange }: Props) {
     onChange(digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits);
   }
   return <div className="relative" ref={containerRef}>
-    <div className="flex gap-2">
-      <input className="field tabular-nums" aria-label="Expected duration" placeholder="HH:mm" inputMode="numeric"
-        value={value} onClick={() => setOpen(true)} onChange={e => changeDigits(e.target.value)} />
-      <button type="button" className="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Choose duration">⌄</button>
-    </div>
+    <input className="field tabular-nums" aria-label="Expected duration" placeholder="HH:mm" inputMode="numeric"
+      value={value} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={e => changeDigits(e.target.value)} />
     {open && <div className="absolute z-20 mt-2 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
       <div className="label">Hours</div>
       <div className="grid grid-cols-7 gap-1">{Array.from({ length: 13 }, (_, h) =>

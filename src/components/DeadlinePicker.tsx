@@ -30,7 +30,7 @@ export default function DeadlinePicker({ value, onChange }: Props) {
     <button type="button" className="field text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
       {selected ? `${datePart(selected)} ${timePart(selected)}` : "No deadline"}
     </button>
-    {open && <div className="absolute z-20 mt-2 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
+    {open && <div className="absolute right-0 z-20 mt-2 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
       <div className="mb-2 flex items-center justify-between">
         <button type="button" className="icon-button" onClick={() => setMonth(new Date(year, monthIndex - 1, 1))} aria-label="Previous month">‹</button>
         <span className="text-sm">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</span>
