@@ -171,7 +171,7 @@ export default function App() {
         {showHistory ? (
           <CompletedTasksTable tasks={completedTasks} onDelete={id => void deleteCompletedTask(id)} />
         ) : (
-          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} />
+          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} knownTags={knownTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
         )}
       </section>
     </main>
