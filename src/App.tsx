@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { arrayMove } from "@dnd-kit/sortable";
-import { History } from "lucide-react";
+import { ArrowLeft, History } from "lucide-react";
 import QuickAddSidebar, { type NewTask } from "./components/QuickAddSidebar";
 import TaskQueueTable from "./components/TaskQueueTable";
 import CompletedTasksTable from "./components/CompletedTasksTable";
@@ -115,7 +115,7 @@ export default function App() {
           title={showHistory ? "Back to task queue" : "Completed tasks history"}
           onClick={() => void toggleHistory()}
         >
-          <History size={18} />
+          {showHistory ? <ArrowLeft size={18} /> : <History size={18} />}
         </button>
         <WeightTunerDropdown weights={weights} onSave={saveWeights} />
       </div>
