@@ -4,61 +4,87 @@ use crate::models::{ScoreBreakdown, Task, WeightsConfig};
 
 pub fn score_task(
     task: &Task,
+    total_duration_mins: i32,
+    weights: &WeightsConfig,
     now: DateTime<Utc>,
-    count: usize,
-    duration: i32,
-    w: &WeightsConfig,
 ) -> ScoreBreakdown {
-    let urgency = task.urgency as f64 * 10.0;
-    let duration_score = if count <= 1 {
-        50.0
-    } else {
-        (1.0 - task.duration_minutes as f64 / duration.max(1) as f64) * 100.0
+    let clamped_u = (task.urgency.clamp(1, 10) - 1) as f64;
+    let c_urgency = 1.0 - (clamped_u / 9.0);
+
+    let d_ref = (weights.congestion_minutes.max(1)) as f64;
+    let d_i = (task.duration_minutes.max(0)) as f64;
+    let c_duration = d_i / (d_i + d_ref);
+
+    let c_importance = match task.importance.as_str() {
+        "high" => 0.0,
+        "low" => 1.0,
+        _ => 0.5,
     };
-    let (deadline_score, critical) = match task
+
+    let (c_deadline, is_deadline_critical) = match task
         .deadline
-        .as_ref()
-        .and_then(|d| DateTime::parse_from_rfc3339(d).ok())
+        .as_deref()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.with_timezone(&Utc))
     {
-        Some(deadline) => {
-            let minutes = (deadline.with_timezone(&Utc) - now).num_minutes();
-            if minutes <= task.duration_minutes as i64 + w.critical_buffer_mins {
-                (100.0, true)
+        Some(deadline_utc) => {
+            let delta_mins = (deadline_utc - now).num_seconds() as f64 / 60.0;
+            let slack_mins = delta_mins - (task.duration_minutes as f64);
+            let buffer = weights.critical_buffer_mins as f64;
+            if slack_mins <= buffer {
+                (0.0, true)
             } else {
-                (
-                    100.0 * (-((minutes - task.duration_minutes as i64) as f64) / 720.0).exp(),
-                    false,
-                )
+                let excess = (slack_mins - buffer).max(0.0);
+                let c = 1.0 - (-excess / weights.deadline_tau_mins).exp();
+                (c.clamp(0.0, 1.0), false)
             }
         }
-        None => (0.0, false),
+        None => (weights.no_deadline_coord.clamp(0.0, 1.0), false),
     };
-    let importance_score = match task.importance.as_str() {
-        "high" => 100.0,
-        "low" => 0.0,
-        _ => 50.0,
-    };
-    let congestion = if duration > w.congestion_minutes
+
+    let age_mins = DateTime::parse_from_rfc3339(&task.created_at)
+        .map(|dt| ((now - dt.with_timezone(&Utc)).num_seconds() as f64 / 60.0).max(0.0))
+        .unwrap_or(0.0);
+    let c_age = (-age_mins / weights.age_tau_mins).exp().clamp(0.0, 1.0);
+
+    let is_congestion_stretched = total_duration_mins > weights.congestion_minutes
         && task.duration_minutes > 90
         && task.urgency < 8
-        && !critical
-    {
-        -15.0
+        && !is_deadline_critical;
+
+    let eff_w_duration = if is_congestion_stretched {
+        (weights.w_duration * 1.25).min(1.0)
     } else {
-        0.0
+        weights.w_duration
     };
-    let urgency_pts = w.w_urgency * urgency;
-    let duration_pts = w.w_duration * duration_score;
-    let deadline_pts = w.w_deadline * deadline_score;
-    let importance_pts = w.w_importance * importance_score;
+
+    let pull_urgency = weights.w_urgency * c_urgency;
+    let pull_duration = eff_w_duration * c_duration;
+    let pull_deadline = weights.w_deadline * c_deadline;
+    let pull_importance = weights.w_importance * c_importance;
+    let pull_age = weights.w_age * c_age;
+
+    let radial_distance = (pull_urgency.powi(2)
+        + pull_duration.powi(2)
+        + pull_deadline.powi(2)
+        + pull_importance.powi(2)
+        + pull_age.powi(2))
+    .sqrt();
+
     ScoreBreakdown {
-        urgency_pts,
-        duration_pts,
-        deadline_pts,
-        importance_pts,
-        congestion_adj: congestion,
-        total_score: (urgency_pts + duration_pts + deadline_pts + importance_pts + congestion).max(0.0),
-        is_deadline_critical: critical,
+        c_urgency,
+        c_duration,
+        c_deadline,
+        c_importance,
+        c_age,
+        pull_urgency,
+        pull_duration,
+        pull_deadline,
+        pull_importance,
+        pull_age,
+        radial_distance,
+        is_congestion_stretched,
+        is_deadline_critical,
     }
 }
 
@@ -67,10 +93,9 @@ pub fn build_ordered_queue(
     weights: &WeightsConfig,
     now: DateTime<Utc>,
 ) -> Vec<Task> {
-    let count = tasks.len();
     let duration: i32 = tasks.iter().map(|t| t.duration_minutes).sum();
     for task in &mut tasks {
-        task.breakdown = Some(score_task(task, now, count, duration, weights));
+        task.breakdown = Some(score_task(task, duration, weights, now));
     }
     let mut critical = Vec::new();
     let mut manual = Vec::new();
@@ -110,11 +135,11 @@ pub fn build_ordered_queue(
             .then_with(|| arrival(a, b))
     });
     dynamic.sort_by(|a, b| {
-        b.breakdown
+        a.breakdown
             .as_ref()
             .expect("score assigned")
-            .total_score
-            .total_cmp(&a.breakdown.as_ref().expect("score assigned").total_score)
+            .radial_distance
+            .total_cmp(&b.breakdown.as_ref().expect("score assigned").radial_distance)
             .then_with(|| arrival(a, b))
     });
     let critical_count = critical.len();
@@ -157,33 +182,91 @@ mod tests {
     }
 
     #[test]
-    fn single_task_and_congestion_scores() {
+    fn urgency_duration_and_importance_shrink_radial_distance() {
         let w = WeightsConfig::default();
-        let mut t = task("1", 5);
-        let b = score_task(&t, now(), 1, 60, &w);
-        assert_eq!(
-            (b.urgency_pts, b.duration_pts, b.deadline_pts),
-            (18.0, 18.0, 0.0)
+        let base = task("1", 5);
+        let base_r = score_task(&base, 120, &w, now()).radial_distance;
+        let mut urgent = task("1", 9);
+        urgent.duration_minutes = 60;
+        assert!(score_task(&urgent, 120, &w, now()).radial_distance < base_r);
+        let mut short = task("1", 5);
+        short.duration_minutes = 30;
+        assert!(score_task(&short, 120, &w, now()).radial_distance < base_r);
+        let mut high = task("1", 5);
+        high.importance = "high".into();
+        let mut low = task("1", 5);
+        low.importance = "low".into();
+        assert!(
+            score_task(&high, 120, &w, now()).radial_distance
+                < score_task(&low, 120, &w, now()).radial_distance
         );
-        t.duration_minutes = 100;
-        assert_eq!(score_task(&t, now(), 2, 481, &w).congestion_adj, -15.0);
     }
 
     #[test]
-    fn deadline_boundary_and_congestion_exemption() {
+    fn approaching_deadline_pulls_inward_and_sets_critical_at_buffer() {
         let w = WeightsConfig::default();
         let mut t = task("1", 5);
         t.duration_minutes = 100;
         t.deadline = Some("2025-01-01T14:40:00Z".into());
-        let critical = score_task(&t, now(), 2, 481, &w);
+        let critical = score_task(&t, 120, &w, now());
         assert!(critical.is_deadline_critical);
-        assert_eq!(critical.deadline_pts, w.w_deadline * 100.0);
-        assert_eq!(critical.congestion_adj, 0.0);
+        assert_eq!(critical.c_deadline, 0.0);
         t.deadline = Some("2025-01-01T14:41:00Z".into());
-        let not_critical = score_task(&t, now(), 2, 481, &w);
-        assert!(!not_critical.is_deadline_critical);
-        assert!(not_critical.deadline_pts > 0.0 && not_critical.deadline_pts < w.w_deadline * 100.0);
-        assert_eq!(not_critical.congestion_adj, -15.0);
+        let near = score_task(&t, 120, &w, now());
+        assert!(!near.is_deadline_critical);
+        assert!(near.c_deadline > 0.0 && near.c_deadline < 0.01);
+        t.deadline = Some("2025-01-01T16:00:00Z".into());
+        let later = score_task(&t, 120, &w, now());
+        assert!(later.c_deadline > near.c_deadline);
+    }
+
+    #[test]
+    fn no_deadline_sits_at_equilibrium_between_imminent_and_far_deadlines() {
+        let w = WeightsConfig::default();
+        let mut t = task("1", 5);
+        t.duration_minutes = 100;
+        let none = score_task(&t, 120, &w, now());
+        assert_eq!(none.c_deadline, w.no_deadline_coord);
+        t.deadline = Some("2025-01-01T15:00:00Z".into());
+        let imminent = score_task(&t, 120, &w, now());
+        t.deadline = Some("2025-01-03T12:00:00Z".into());
+        let far = score_task(&t, 120, &w, now());
+        assert!(imminent.radial_distance < none.radial_distance);
+        assert!(none.radial_distance < far.radial_distance);
+    }
+
+    #[test]
+    fn older_tasks_have_smaller_age_coordinate_and_radial_distance() {
+        let w = WeightsConfig::default();
+        let recent = task("1", 5);
+        let mut old = task("1", 5);
+        old.created_at = "2024-12-01T00:00:00Z".into();
+        let recent_b = score_task(&recent, 120, &w, now());
+        let old_b = score_task(&old, 120, &w, now());
+        assert!(old_b.c_age < recent_b.c_age);
+        assert!(old_b.radial_distance < recent_b.radial_distance);
+    }
+
+    #[test]
+    fn congestion_stretches_duration_pull_only_when_all_conditions_hold() {
+        let w = WeightsConfig::default();
+        let mut t = task("1", 5);
+        t.duration_minutes = 100;
+        let stretched = score_task(&t, 481, &w, now());
+        assert!(stretched.is_congestion_stretched);
+        assert!((stretched.pull_duration - 0.45 * stretched.c_duration).abs() < 1e-12);
+        assert!(!score_task(&t, 120, &w, now()).is_congestion_stretched);
+        t.urgency = 8;
+        assert!(!score_task(&t, 481, &w, now()).is_congestion_stretched);
+    }
+
+    #[test]
+    fn zero_weight_collapses_axis_pull() {
+        let mut w = WeightsConfig::default();
+        w.w_importance = 0.0;
+        let mut t = task("1", 5);
+        t.importance = "low".into();
+        assert_eq!(score_task(&t, 120, &w, now()).pull_importance, 0.0);
     }
 
     #[test]
@@ -206,15 +289,12 @@ mod tests {
     }
 
     #[test]
-    fn importance_raises_score_and_breaks_otherwise_equal_ties() {
+    fn importance_orders_queue_for_otherwise_similar_tasks() {
         let w = WeightsConfig::default();
         let mut high = task("1", 5);
         high.importance = "high".into();
         let mut low = task("2", 5);
         low.importance = "low".into();
-        let high_score = score_task(&high, now(), 2, 120, &w);
-        let low_score = score_task(&low, now(), 2, 120, &w);
-        assert_eq!(high_score.importance_pts - low_score.importance_pts, w.w_importance * 100.0);
         let queue = build_ordered_queue(vec![low, high], &w, now());
         assert_eq!(
             queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
