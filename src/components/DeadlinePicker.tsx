@@ -9,6 +9,7 @@ const timePart = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export default function DeadlinePicker({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const closePicker = useCallback(() => setOpen(false), []);
   useClickOutside(containerRef, closePicker, open);
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
@@ -26,8 +27,8 @@ export default function DeadlinePicker({ value, onChange }: Props) {
     onChange(d.toISOString());
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   }
-  return <div className="relative" ref={containerRef}>
-    <button type="button" className="field text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+  return <div className="relative" ref={containerRef} onKeyDown={e => { if (open && e.key === "Escape") { e.stopPropagation(); triggerRef.current?.focus(); closePicker(); } }}>
+    <button ref={triggerRef} type="button" className="field text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
       {selected ? `${datePart(selected)} ${timePart(selected)}` : "No deadline"}
     </button>
     {open && <div className="absolute right-0 z-20 mt-2 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
@@ -62,7 +63,6 @@ export default function DeadlinePicker({ value, onChange }: Props) {
         <button type="button" className="button !px-2 !py-1" onClick={() => preset(true, 9)}>Tomorrow 09:00</button>
         <button type="button" className="button !px-2 !py-1" onClick={() => onChange("")}>Clear</button>
       </div>
-      <button type="button" className="button mt-3 w-full" onClick={() => setOpen(false)}>Done</button>
     </div>}
   </div>;
 }

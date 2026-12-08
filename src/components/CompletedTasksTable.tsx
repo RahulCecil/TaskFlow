@@ -31,6 +31,7 @@ export default function CompletedTasksTable({ tasks, onDelete }: Props) {
           <th>Urgency</th>
           <th>Importance</th>
           <th>Created</th>
+          <th>Completed</th>
           <th>Actions</th>
         </tr>
       </thead>
@@ -59,6 +60,9 @@ export default function CompletedTasksTable({ tasks, onDelete }: Props) {
             </td>
             <td className="whitespace-nowrap px-2 text-zinc-400 tabular-nums">
               {new Date(task.created_at).toLocaleDateString()}
+            </td>
+            <td className="whitespace-nowrap px-2 text-zinc-400 tabular-nums">
+              {task.completed_at ? new Date(task.completed_at).toLocaleString() : "—"}
             </td>
             <td className="whitespace-nowrap pl-2">
               <button

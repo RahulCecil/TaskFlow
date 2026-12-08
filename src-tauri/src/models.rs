@@ -55,6 +55,8 @@ pub struct Task {
     pub comments: String,
     pub tags: Vec<String>,
     pub created_at: String,
+    #[serde(default)]
+    pub completed_at: Option<String>,
     pub status: String,
     pub is_top3_locked: bool,
     pub manual_position: Option<i32>,

@@ -26,6 +26,7 @@ export interface Task {
   comments: string;
   tags: string[];
   created_at: string;
+  completed_at: string | null;
   status: string;
   is_top3_locked: boolean;
   manual_position: number | null;

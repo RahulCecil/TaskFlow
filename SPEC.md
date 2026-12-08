@@ -144,6 +144,7 @@ pub struct Task {
     pub comments: String,
     pub tags: Vec<String>,           // up to 3 per task; empty when none
     pub created_at: String,
+    pub completed_at: Option<String>, // RFC 3339 UTC; set on complete, null for tasks completed before this column existed
     pub status: String,
     pub is_top3_locked: bool,
     pub manual_position: Option<i32>,
@@ -236,7 +237,7 @@ Expose these `#[tauri::command]` endpoints:
    - The sum of active durations plus the new task must not exceed `i32::MAX`.
    - The task and its `task_tags` rows are inserted in one transaction, and the recalculated `get_queue()` is returned.
 2a. `list_tags() -> Result<Vec<String>, String>` — returns all distinct tags in use across tasks, sorted; used for quick-add suggestions and the filter.
-3. `complete_task(id: String) -> Result<QueueResponse, String>` — sets `status = 'completed'`, `manual_position = NULL`, `is_top3_locked = 0`, returns recalculated `get_queue()`.
+3. `complete_task(id: String) -> Result<QueueResponse, String>` — sets `status = 'completed'`, `completed_at` to the current UTC time, `manual_position = NULL`, `is_top3_locked = 0`, returns recalculated `get_queue()`.
 4. `delete_task(id: String) -> Result<QueueResponse, String>` — deletes the active task row and its `task_tags` rows in one transaction, returns `get_queue()`. Returns "Task not found" if the id is not an active task.
 5. `reorder_task(id: String, new_index: usize) -> Result<QueueResponse, String>` — `new_index` is a 0-based index into the full, unfiltered queue (the UI sends it even when a tag filter is active). It rejects `new_index >= total_count`. The task's `manual_position` becomes `new_index + 1`, and other pins are shifted to keep positions unique. Returns `get_queue()`.
 6. `unpin_task(id: String) -> Result<QueueResponse, String>` — sets `manual_position = NULL`, returns `get_queue()`.

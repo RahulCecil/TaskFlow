@@ -37,7 +37,7 @@ Instead of adding up static points, TaskFlow maps every active task into a multi
 ### Local Storage
 Tasks and settings are stored locally in `%APPDATA%\com.taskflow.app\` as `tasks.db` (SQLite) and `weights.json`.
 - Removing a task deletes it and its tags.
-- Completing a task keeps it in the database with `completed` status.
+- Completing a task keeps it in the database with `completed` status and records its completion time in `completed_at`. The completed tasks history lists the most recently completed tasks first.
 
 ### Requirements
 - Windows 10/11 with Microsoft Edge WebView2

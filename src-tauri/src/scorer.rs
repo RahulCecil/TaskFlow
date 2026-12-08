@@ -171,6 +171,7 @@ mod tests {
             comments: String::new(),
             tags: Vec::new(),
             created_at: format!("2025-01-01T00:00:0{id}Z"),
+            completed_at: None,
             status: "active".into(),
             is_top3_locked: false,
             manual_position: None,
