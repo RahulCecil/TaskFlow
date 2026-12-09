@@ -4,6 +4,14 @@ export function formatDuration(minutes: number): string {
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
+export function formatTotalDuration(minutes: number): string {
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return `${days}d ${pad(hours)}h ${pad(mins)}m`;
+  return `${pad(hours)}h ${pad(mins)}m`;
+}
+
 export function parseDuration(value: string): number | null {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
   if (!match || Number(match[2]) > 59) return null;

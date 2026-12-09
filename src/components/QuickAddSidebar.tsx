@@ -2,6 +2,7 @@ import { useState } from "react";
 import DurationPicker from "./DurationPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import type { Importance } from "../types";
+import { MAX_COMMENT_LENGTH, MAX_TAGS_PER_TASK } from "../constants";
 import { parseDuration } from "../utils/timeFormat";
 
 export interface NewTask {
@@ -14,7 +15,6 @@ export interface NewTask {
   tags: string[];
 }
 
-const MAX_TAGS_PER_TASK = 3;
 const MAX_TAG_LENGTH = 24;
 const SUGGESTION_LIMIT = 8;
 
@@ -72,8 +72,8 @@ export default function QuickAddSidebar({ onAdd, knownTags }: { onAdd: (task: Ne
         </label>)}
       </div>
     </fieldset>
-    <div><label className="label" htmlFor="comments">Comments <span className="text-zinc-600">(optional)</span></label>
-      <input id="comments" className="field" value={comments} onChange={e => setComments(e.target.value)} /></div>
+    <div><label className="label" htmlFor="comments">Comments <span className="text-zinc-600">(optional, {comments.length}/{MAX_COMMENT_LENGTH})</span></label>
+      <textarea id="comments" className="field resize-none" rows={2} maxLength={MAX_COMMENT_LENGTH} value={comments} onChange={e => setComments(e.target.value)} /></div>
     <div><span className="label">Tags <span className="text-zinc-600">(optional, up to {MAX_TAGS_PER_TASK})</span></span>
       {tags.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">{tags.map(tag => <button type="button" key={tag} className="rounded-full border border-ubuntu-500 bg-ubuntu-500/20 px-2.5 py-0.5 text-xs text-ubuntu-200 hover:bg-ubuntu-500/30" aria-label={`Remove tag ${tag}`} onClick={() => setTags(tags.filter(t => t !== tag))}>{tag} ×</button>)}</div>}
       {tags.length < MAX_TAGS_PER_TASK && <>

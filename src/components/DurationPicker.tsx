@@ -7,6 +7,7 @@ interface Props { value: string; onChange: (value: string) => void }
 export default function DurationPicker({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const closePicker = useCallback(() => setOpen(false), []);
   useClickOutside(containerRef, closePicker, open);
   const minutes = parseDuration(value) ?? 0;
@@ -14,8 +15,8 @@ export default function DurationPicker({ value, onChange }: Props) {
     const digits = input.replace(/\D/g, "").slice(0, 4);
     onChange(digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits);
   }
-  return <div className="relative" ref={containerRef}>
-    <input className="field tabular-nums" aria-label="Expected duration" placeholder="HH:mm" inputMode="numeric"
+  return <div className="relative" ref={containerRef} onKeyDown={e => { if (open && e.key === "Escape") { e.stopPropagation(); inputRef.current?.focus(); closePicker(); } }}>
+    <input ref={inputRef} className="field tabular-nums" aria-label="Expected duration" placeholder="HH:mm" inputMode="numeric"
       value={value} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={e => changeDigits(e.target.value)} />
     {open && <div className="absolute z-20 mt-2 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
       <div className="label">Hours</div>
@@ -28,7 +29,6 @@ export default function DurationPicker({ value, onChange }: Props) {
         <input type="number" className="field mt-1" min="0" max="59" value={minutes % 60}
           onChange={e => { const m = Number(e.target.value); if (m >= 0 && m <= 59) onChange(formatDuration(Math.floor(minutes / 60) * 60 + m)); }} />
       </label>
-      <button type="button" className="button mt-2 w-full" onClick={() => setOpen(false)}>Done</button>
     </div>}
   </div>;
 }

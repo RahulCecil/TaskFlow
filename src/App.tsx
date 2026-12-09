@@ -5,10 +5,11 @@ import { ArrowLeft, History } from "lucide-react";
 import QuickAddSidebar, { type NewTask } from "./components/QuickAddSidebar";
 import TaskQueueTable from "./components/TaskQueueTable";
 import CompletedTasksTable from "./components/CompletedTasksTable";
+import ConfirmDialog from "./components/ConfirmDialog";
 import TagFilterDropdown from "./components/TagFilterDropdown";
 import WeightTunerDropdown from "./components/WeightTunerDropdown";
-import type { QueueResponse, Task, WeightsConfig } from "./types";
-import { formatDuration } from "./utils/timeFormat";
+import type { QueueResponse, TagFilterMode, Task, WeightsConfig } from "./types";
+import { formatTotalDuration } from "./utils/timeFormat";
 
 const empty: QueueResponse = { tasks: [], total_count: 0, total_duration_mins: 0 };
 const SIDEBAR_DEFAULT_WIDTH = 410;
@@ -21,10 +22,12 @@ export default function App() {
   const [weights, setWeights] = useState<WeightsConfig | null>(null);
   const [knownTags, setKnownTags] = useState<string[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [tagFilterMode, setTagFilterMode] = useState<TagFilterMode>("and");
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [showHistory, setShowHistory] = useState(false);
   const [completedTasks, setCompletedTasks] = useState<Task[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<{ title: string; onConfirm: () => void } | null>(null);
   const pending = useRef<Promise<void>>(Promise.resolve());
 
   const refreshTags = useCallback(() => {
@@ -102,6 +105,16 @@ export default function App() {
       setError(String(e));
     }
   }
+  function confirmDelete(title: string | undefined, onConfirm: () => void) {
+    setPendingDelete({ title: title ?? "this task", onConfirm });
+  }
+  function queueAction(command: string, id: string) {
+    if (command === "delete_task") {
+      confirmDelete(queue.tasks.find(t => t.id === id)?.title, () => void run(command, { id }));
+    } else {
+      void run(command, { id });
+    }
+  }
   function startSidebarResize(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
     const startX = e.clientX;
@@ -126,7 +139,7 @@ export default function App() {
       <h1 className="text-lg font-semibold tracking-tight">TaskFlow</h1>
       <div className="rounded-full border border-zinc-800 bg-zinc-900 px-4 py-1.5 text-xs text-zinc-400">
         Tasks: <span className="text-zinc-100">{queue.total_count}</span> <span className="mx-2 text-zinc-700">|</span>
-        Total Time: <span className="text-zinc-100">{formatDuration(queue.total_duration_mins)}</span>
+        Total Time: <span className="text-zinc-100">{formatTotalDuration(queue.total_duration_mins)}</span>
       </div>
       <div className="ml-auto flex items-center gap-2">
         {!showHistory && queue.tasks.some(t => t.manual_position !== null) && <button className="button" onClick={() => void run("reset_all_pins")}>Reset Order</button>}
@@ -164,17 +177,30 @@ export default function App() {
           ) : (
             <>
               <div><h2 className="font-semibold">Task queue</h2><p className="mt-1 text-xs text-zinc-500">Your next actions, prioritized in real time.</p></div>
-              <TagFilterDropdown tags={queueTags} activeTags={filterTags} onToggle={toggleTag} onClear={() => setActiveTags([])} />
+              <TagFilterDropdown tags={queueTags} activeTags={filterTags} mode={tagFilterMode} onModeChange={setTagFilterMode} onToggle={toggleTag} onClear={() => setActiveTags([])} />
             </>
           )}
         </div>
         {showHistory ? (
-          <CompletedTasksTable tasks={completedTasks} onDelete={id => void deleteCompletedTask(id)} />
+          <CompletedTasksTable tasks={completedTasks} onDelete={id => confirmDelete(completedTasks.find(t => t.id === id)?.title, () => void deleteCompletedTask(id))} />
         ) : (
-          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} knownTags={knownTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
+          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} tagFilterMode={tagFilterMode} knownTags={knownTags} now={now} onReorder={reorder} onAction={queueAction} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
         )}
       </section>
     </main>
+    {pendingDelete && (
+      <ConfirmDialog
+        title="Delete task?"
+        message={`"${pendingDelete.title}" will be permanently deleted. This cannot be undone.`}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          const { onConfirm } = pendingDelete;
+          setPendingDelete(null);
+          onConfirm();
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
+    )}
   </div>;
 }
 

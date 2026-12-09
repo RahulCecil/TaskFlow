@@ -70,6 +70,17 @@ impl Store {
             tx.commit().map_err(|e| e.to_string())?;
         }
         conn.execute_batch(TAGS_SCHEMA).map_err(|e| e.to_string())?;
+        let has_completed_at: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='completed_at'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if has_completed_at == 0 {
+            conn.execute_batch("ALTER TABLE tasks ADD COLUMN completed_at TEXT NULL;")
+                .map_err(|e| e.to_string())?;
+        }
         let store = Self {
             conn,
             weights_path: dir.join("weights.json"),
@@ -100,7 +111,7 @@ impl Store {
         let weights = self.weights()?;
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         let mut tasks = {
-            let mut statement = tx.prepare("SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position FROM tasks WHERE status='active'").map_err(|e| e.to_string())?;
+            let mut statement = tx.prepare("SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position,completed_at FROM tasks WHERE status='active'").map_err(|e| e.to_string())?;
             let rows = statement
                 .query_map([], |r| {
                     Ok(Task {
@@ -113,6 +124,7 @@ impl Store {
                         comments: r.get(6)?,
                         tags: Vec::new(),
                         created_at: r.get(7)?,
+                        completed_at: r.get(11)?,
                         status: r.get(8)?,
                         is_top3_locked: r.get(9)?,
                         manual_position: r.get(10)?,
@@ -231,7 +243,7 @@ impl Store {
     pub fn completed_tasks(&mut self) -> Result<Vec<Task>, String> {
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         let mut tasks = {
-            let mut statement = tx.prepare("SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position FROM tasks WHERE status='completed' ORDER BY created_at DESC").map_err(|e| e.to_string())?;
+            let mut statement = tx.prepare("SELECT id,title,duration_minutes,urgency,importance,deadline,comments,created_at,status,is_top3_locked,manual_position,completed_at FROM tasks WHERE status='completed' ORDER BY completed_at IS NULL, completed_at DESC, created_at DESC").map_err(|e| e.to_string())?;
             let rows = statement
                 .query_map([], |r| {
                     Ok(Task {
@@ -244,6 +256,7 @@ impl Store {
                         comments: r.get(6)?,
                         tags: Vec::new(),
                         created_at: r.get(7)?,
+                        completed_at: r.get(11)?,
                         status: r.get(8)?,
                         is_top3_locked: r.get(9)?,
                         manual_position: r.get(10)?,
@@ -289,14 +302,18 @@ impl Store {
     }
 
     pub fn change(&mut self, id: &str, action: &str) -> Result<QueueResponse, String> {
-        let sql = match action {
-            "complete" => "UPDATE tasks SET status='completed',manual_position=NULL,is_top3_locked=0 WHERE id=?1 AND status='active'",
-            "delete" => "DELETE FROM tasks WHERE id=?1 AND status='active'",
-            "unpin" => "UPDATE tasks SET manual_position=NULL WHERE id=?1 AND status='active'",
+        let completed_at = Utc::now().to_rfc3339();
+        let (sql, sql_params): (&str, Vec<String>) = match action {
+            "complete" => (
+                "UPDATE tasks SET status='completed',completed_at=?2,manual_position=NULL,is_top3_locked=0 WHERE id=?1 AND status='active'",
+                vec![id.to_string(), completed_at],
+            ),
+            "delete" => ("DELETE FROM tasks WHERE id=?1 AND status='active'", vec![id.to_string()]),
+            "unpin" => ("UPDATE tasks SET manual_position=NULL WHERE id=?1 AND status='active'", vec![id.to_string()]),
             _ => return Err("Unknown task action".into()),
         };
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-        if tx.execute(sql, [id]).map_err(|e| e.to_string())? == 0 {
+        if tx.execute(sql, rusqlite::params_from_iter(sql_params.iter())).map_err(|e| e.to_string())? == 0 {
             return Err("Task not found".into());
         }
         if action == "delete" {
@@ -488,6 +505,30 @@ mod tests {
     }
 
     #[test]
+    fn completed_tasks_record_completion_time_and_list_latest_first() {
+        let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
+        let mut store = Store::open(dir.clone()).unwrap();
+        store
+            .add("Older".into(), 30, 5, "medium", None, "".into(), vec![])
+            .unwrap();
+        store
+            .add("Newer".into(), 30, 5, "medium", None, "".into(), vec![])
+            .unwrap();
+        let queue = store.queue().unwrap();
+        let id_of = |title: &str| queue.tasks.iter().find(|t| t.title == title).unwrap().id.clone();
+        let (older, newer) = (id_of("Older"), id_of("Newer"));
+        store.change(&older, "complete").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store.change(&newer, "complete").unwrap();
+        let completed = store.completed_tasks().unwrap();
+        assert_eq!(completed[0].id, newer);
+        assert_eq!(completed[1].id, older);
+        assert!(completed.iter().all(|t| t.completed_at.is_some()));
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn rejects_invalid_input_and_weights() {
         let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
         let mut store = Store::open(dir.clone()).unwrap();
@@ -539,15 +580,25 @@ mod tests {
             .add("Tagged".into(), 30, 5, "medium", None, "".into(), vec![" Work ".into(), "work".into(), "Health".into()])
             .unwrap();
         assert_eq!(queue.tasks[0].tags, vec!["health", "work"]);
+        let id = queue.tasks[0].id.clone();
+        let five = vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into()];
+        let six = vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into(), "f".into()];
+        let added = store.add("Five".into(), 30, 5, "medium", None, "".into(), five.clone()).unwrap();
+        assert_eq!(added.tasks.iter().find(|t| t.title == "Five").unwrap().tags, five);
+        let updated = store.update(&id, "Tagged".into(), 30, 5, "medium", None, "".into(), five.clone()).unwrap();
+        assert_eq!(updated.tasks.iter().find(|t| t.id == id).unwrap().tags, five);
         assert!(store
-            .add("Too many".into(), 30, 5, "medium", None, "".into(), vec!["a".into(), "b".into(), "c".into(), "d".into()])
+            .add("Too many".into(), 30, 5, "medium", None, "".into(), six.clone())
             .is_err());
+        assert!(store.update(&id, "Tagged".into(), 30, 5, "medium", None, "".into(), six).is_err());
+        assert_eq!(store.queue().unwrap().tasks.iter().find(|t| t.id == id).unwrap().tags, five);
         assert!(store
             .add("Long".into(), 30, 5, "medium", None, "".into(), vec!["x".repeat(MAX_TAG_LENGTH + 1)])
             .is_err());
-        assert_eq!(store.tags().unwrap(), vec!["health", "work"]);
-        let id = queue.tasks[0].id.clone();
+        assert_eq!(store.tags().unwrap(), five);
         store.change(&id, "delete").unwrap();
+        let remaining = store.queue().unwrap().tasks[0].id.clone();
+        store.change(&remaining, "delete").unwrap();
         assert!(store.tags().unwrap().is_empty());
         drop(store);
         fs::remove_dir_all(dir).unwrap();

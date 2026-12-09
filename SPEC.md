@@ -142,8 +142,9 @@ pub struct Task {
     pub importance: String,          // "high" | "medium" | "low"; default "medium"
     pub deadline: Option<String>,
     pub comments: String,
-    pub tags: Vec<String>,           // up to 3 per task; empty when none
+    pub tags: Vec<String>,           // up to 5 per task; empty when none
     pub created_at: String,
+    pub completed_at: Option<String>, // RFC 3339 UTC; set on complete, null for tasks completed before this column existed
     pub status: String,
     pub is_top3_locked: bool,
     pub manual_position: Option<i32>,
@@ -231,12 +232,12 @@ Expose these `#[tauri::command]` endpoints:
 2. `add_task(title: String, duration_minutes: i32, urgency: i32, importance: String, deadline: Option<String>, comments: String, tags: Vec<String>) -> Result<QueueResponse, String>` — validation (in `Store::add`):
    - Title is trimmed and must be non-empty; `duration_minutes > 0`; `urgency` in `1..=10`.
    - `importance` must be `high|medium|low`.
-   - Tags are normalized (lowercase, trimmed, deduped); empty tags, tags over 24 characters, or more than 3 tags are rejected.
+   - Tags are normalized (lowercase, trimmed, deduped); empty tags, tags over 24 characters, or more than 5 tags are rejected.
    - `deadline`, if present, must be RFC 3339 and is stored normalized to UTC.
    - The sum of active durations plus the new task must not exceed `i32::MAX`.
    - The task and its `task_tags` rows are inserted in one transaction, and the recalculated `get_queue()` is returned.
 2a. `list_tags() -> Result<Vec<String>, String>` — returns all distinct tags in use across tasks, sorted; used for quick-add suggestions and the filter.
-3. `complete_task(id: String) -> Result<QueueResponse, String>` — sets `status = 'completed'`, `manual_position = NULL`, `is_top3_locked = 0`, returns recalculated `get_queue()`.
+3. `complete_task(id: String) -> Result<QueueResponse, String>` — sets `status = 'completed'`, `completed_at` to the current UTC time, `manual_position = NULL`, `is_top3_locked = 0`, returns recalculated `get_queue()`.
 4. `delete_task(id: String) -> Result<QueueResponse, String>` — deletes the active task row and its `task_tags` rows in one transaction, returns `get_queue()`. Returns "Task not found" if the id is not an active task.
 5. `reorder_task(id: String, new_index: usize) -> Result<QueueResponse, String>` — `new_index` is a 0-based index into the full, unfiltered queue (the UI sends it even when a tag filter is active). It rejects `new_index >= total_count`. The task's `manual_position` becomes `new_index + 1`, and other pins are shifted to keep positions unique. Returns `get_queue()`.
 6. `unpin_task(id: String) -> Result<QueueResponse, String>` — sets `manual_position = NULL`, returns `get_queue()`.
@@ -269,7 +270,7 @@ Expose these `#[tauri::command]` endpoints:
      - **Urgency** (`1–10` segmented/slider control, default `5`)
      - **Importance** (clickable Low / Medium / High selector, default `Medium`)
      - **Comments** (`text`, optional)
-     - **Tags** (optional, up to 3): type a tag and press `Enter` to add it as a removable chip. Tags are normalized the same way as in the backend. Below the input, up to 8 suggestion chips are shown: existing tags (from `list_tags`) that contain the typed text and are not already added. Clicking one adds it. The input is capped at 24 characters and hides once 3 tags are added.
+     - **Tags** (optional, up to 5): type a tag and press `Enter` to add it as a removable chip. Tags are normalized the same way as in the backend. Below the input, up to 8 suggestion chips are shown: existing tags (from `list_tags`) that contain the typed text and are not already added. Clicking one adds it. The input is capped at 24 characters and hides once 5 tags are added.
 2. **`TaskQueueTable.tsx`:**
    - Wrapped in `<DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>` and `<SortableContext items={visible.map(t => t.id)} strategy={verticalListSortingStrategy}>`.
    - On `onDragEnd`: optimistically reorder array in React state, then call `invoke("reorder_task", { id: active.id, newIndex })`. `newIndex` is the position in the full, unfiltered queue even while a tag filter is active.
@@ -282,8 +283,8 @@ Expose these `#[tauri::command]` endpoints:
      - **Importance** (clickable badge `High` / `Medium` / `Low`; each click cycles High → Medium → Low → High via `set_importance`)
      - **Deadline** (relative countdown e.g. `"in 2h 15m"` or `"OVERDUE"`, highlighted red if critical)
      - **Radius** (`breakdown.radial_distance.toFixed(3)`, lower = closer to singularity; a native `title` tooltip lists the radial distance, and each axis's pull and coordinate, plus a congestion-stretch line when active)
-     - **Actions:** Complete (`CheckCircle2`) & Delete (`Trash2`)
-   - **Tag Filter:** A `Filter` icon button at the top right of the "Task queue" section header opens `TagFilterDropdown`. It lists the tags present on tasks in the current queue as chips; clicking a chip toggles it on or off. Multiple active tags use AND logic (a task must have every active tag). The icon shows the number of active tags, and a `Clear` button resets them. When no task matches, the table shows "No tasks match the selected tags."
+     - **Actions:** Complete (`CheckCircle2`) & Delete (`Trash2`). Delete opens a `ConfirmDialog` ("Delete task?"); the `delete_task` command runs only after the user confirms. Cancel, Escape, or a backdrop click dismisses it without deleting. The completed-tasks history uses the same confirmation before `delete_completed_task`.
+   - **Tag Filter:** A `Filter` icon button at the top right of the "Task queue" section header opens `TagFilterDropdown`. It lists the tags present on tasks in the current queue as chips; clicking a chip toggles it on or off. Select AND (the default) to match every active tag or OR to match any active tag. The icon shows the number of active tags, and a `Clear` button resets them. When no task matches, the table shows "No tasks match the selected tags."
 3. **`WeightTunerDropdown.tsx`:**
    - Popover with range sliders (`0.00` to `1.00`, step `0.05`) for `w_urgency`, `w_duration`, `w_deadline`, and `w_importance`, a numeric input for `congestion_minutes`, and a `"Reset Defaults"` button. `critical_buffer_mins` and the background fields (`w_age`, `no_deadline_coord`, `deadline_tau_mins`, `age_tau_mins`) have no UI control; they are only read from and written to `weights.json`.
    - Changes are debounced (`150ms`) into `invoke("save_weights")`. The backend returns the recalculated queue, so the whole queue reorders, not only lower slots.

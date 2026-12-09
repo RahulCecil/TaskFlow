@@ -16,7 +16,7 @@ The best part? **You can play with the fabric of the space your tasks live in.**
 - **Smart Deadline Guardrails:** Tasks whose deadline is critical (within their duration plus a configurable buffer) automatically jump to the top—even ahead of pinned tasks—so nothing important slips through the cracks.
 - **Quick Wins & Momentum:** When your queue gets congested, TaskFlow subtly favors shorter tasks to clear bottlenecks without starving larger deep-work tasks.
 - **Human-in-the-Loop Pins:** Drag any row to pin it at a specific position, click its pin to release it, or hit **Reset Order** to clear all pins and let the physics take over.
-- **Focused Tag Filtering:** Add up to three lowercase tags per task and use the **Filter** button in the queue header to narrow your view to tasks matching all selected tags.
+- **Focused Tag Filtering:** Add up to five lowercase tags per task and use the **Filter** button in the queue header to match all (AND) or any (OR) selected tags.
 - **Live Space Warping:** Open the **Weights** dropdown in the header to tune urgency, duration, deadline, and importance pulls live.
 
 ---
@@ -37,7 +37,7 @@ Instead of adding up static points, TaskFlow maps every active task into a multi
 ### Local Storage
 Tasks and settings are stored locally in `%APPDATA%\com.taskflow.app\` as `tasks.db` (SQLite) and `weights.json`.
 - Removing a task deletes it and its tags.
-- Completing a task keeps it in the database with `completed` status.
+- Completing a task keeps it in the database with `completed` status and records its completion time in `completed_at`. The completed tasks history lists the most recently completed tasks first.
 
 ### Requirements
 - Windows 10/11 with Microsoft Edge WebView2

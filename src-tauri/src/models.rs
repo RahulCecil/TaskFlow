@@ -41,7 +41,7 @@ pub struct ScoreBreakdown {
 }
 
 pub const IMPORTANCE_LEVELS: [&str; 3] = ["high", "medium", "low"];
-pub const MAX_TAGS_PER_TASK: usize = 3;
+pub const MAX_TAGS_PER_TASK: usize = 5;
 pub const MAX_TAG_LENGTH: usize = 24;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +55,8 @@ pub struct Task {
     pub comments: String,
     pub tags: Vec<String>,
     pub created_at: String,
+    #[serde(default)]
+    pub completed_at: Option<String>,
     pub status: String,
     pub is_top3_locked: bool,
     pub manual_position: Option<i32>,

@@ -1,4 +1,5 @@
 export type Importance = "high" | "medium" | "low";
+export type TagFilterMode = "and" | "or";
 
 export interface ScoreBreakdown {
   c_urgency: number;
@@ -26,6 +27,7 @@ export interface Task {
   comments: string;
   tags: string[];
   created_at: string;
+  completed_at: string | null;
   status: string;
   is_top3_locked: boolean;
   manual_position: number | null;
