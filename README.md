@@ -35,27 +35,55 @@ Instead of adding up static points, TaskFlow maps every active task into a multi
 ## Technical Details
 
 ### Local Storage
-Tasks and settings are stored locally in `%APPDATA%\com.taskflow.app\` as `tasks.db` (SQLite) and `weights.json`.
+Tasks and settings are stored locally in your OS app data directory as `tasks.db` (SQLite) and `weights.json`:
+- **Windows:** `%APPDATA%\com.taskflow.desktop\`
+- **macOS:** `~/Library/Application Support/com.taskflow.desktop/`
+- **Linux:** `~/.local/share/com.taskflow.desktop/`
 - Removing a task deletes it and its tags.
 - Completing a task keeps it in the database with `completed` status and records its completion time in `completed_at`. The completed tasks history lists the most recently completed tasks first.
 
 ### Requirements
-- Windows 10/11 with Microsoft Edge WebView2
+Common to all platforms:
 - Node.js 22.12 or newer
-- Rust with the MSVC target
-- Visual Studio C++ Build Tools with the Windows SDK
+- Rust (stable toolchain)
 
-*(The first installer build also downloads Tauri's WiX and NSIS build tools.)*
+Platform-specific prerequisites:
+- **Windows:** Windows 10/11 with Microsoft Edge WebView2, Rust MSVC target, and Visual Studio C++ Build Tools with the Windows SDK *(the first build also downloads WiX and NSIS)*.
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`).
+- **Linux (Debian/Ubuntu):** Tauri WebKitGTK & packaging libraries (`libwebkit2gtk-4.1-dev`, `build-essential`, `curl`, `wget`, `file`, `libxdo-dev`, `libssl-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`).
 
 ### Build & Development
-In PowerShell, from a Windows checkout:
 
+Run the commands below from the repository root on your target OS. Each build script installs npm dependencies (`npm ci`), builds the frontend, runs the frontend tests (`npm test`) and Rust tests (`cargo test --release` in `src-tauri`), and packages native bundles under `src-tauri/target/release/bundle/`.
+
+#### Windows
+In PowerShell (or from WSL):
 ```powershell
-npm run build:windows
+npm run build:windows   # tests + builds .msi and .exe (NSIS) installers
+npm run dev:windows     # runs dev mode, then builds fresh installers on exit
 ```
-
-This script installs npm dependencies (`npm ci`), builds the frontend, runs the frontend tests (`npm test`) and Rust tests (`cargo test --release` in `src-tauri`), then builds both MSI and NSIS installers under `src-tauri\target\release\bundle\`. It also works when called from WSL, using a Windows-local build directory before copying installers back to the repo.
-
-- **Development mode:** Run `npm run dev:windows` to open the development app (when that session exits cleanly, the script builds fresh installers).
-- **Direct Windows build:** `npm run tauri build` also produces both installers.
+- **Output:** `src-tauri\target\release\bundle\msi\` and `src-tauri\target\release\bundle\nsis\`
 - **WSL note:** A Windows checkout supports hot reload normally; a WSL invocation runs from a snapshot, so changes in WSL require restarting the development session.
+
+#### macOS
+In Terminal:
+```bash
+npm run build:macos     # tests + builds .app and .dmg bundles
+npm run dev:macos       # runs dev mode, then builds fresh bundles on exit
+```
+- **Output:** `src-tauri/target/release/bundle/macos/` (`.app`) and `src-tauri/target/release/bundle/dmg/` (`.dmg`)
+
+#### Linux
+In a shell:
+```bash
+npm run build:linux     # tests + builds .deb, .rpm, and .AppImage bundles
+npm run dev:linux       # runs dev mode, then builds fresh bundles on exit
+```
+- **Output:** `src-tauri/target/release/bundle/deb/`, `rpm/`, and `appimage/`
+
+#### Direct Tauri Commands (Any OS)
+If you already ran `npm ci` and want to invoke Tauri directly without running the full test/packaging script:
+```bash
+npm run tauri dev       # start development app with hot reload
+npm run tauri build     # build native bundles for the current OS
+```
