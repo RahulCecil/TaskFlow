@@ -66,11 +66,11 @@ export default function CompletedTasksTable({ tasks, onDelete }: Props) {
             </td>
             <td className="whitespace-nowrap pl-2">
               <button
-                className="icon-button hover:text-red-400"
+                className="icon-button p-2.5 hover:text-red-400"
                 aria-label={`Delete ${task.title}`}
                 onClick={() => onDelete(task.id)}
               >
-                <Trash2 size={17} />
+                <Trash2 size={20} />
               </button>
             </td>
           </tr>
