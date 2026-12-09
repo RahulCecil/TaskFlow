@@ -38,11 +38,13 @@ try {
         & npm.cmd run tauri dev
         if ($LASTEXITCODE -ne 0) { throw "Development run failed: $LASTEXITCODE" }
     }
-    & npm.cmd run tauri build
-    if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed: $LASTEXITCODE" }
     $bundle = Join-Path $root "src-tauri\target\release\bundle"
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $work "src-tauri\target" }
     $builtBundle = Join-Path $target "release\bundle"
+    # The staged target directory persists between builds, so clear old installers before copying.
+    Remove-Item -LiteralPath $builtBundle -Recurse -Force -ErrorAction SilentlyContinue
+    & npm.cmd run tauri build
+    if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed: $LASTEXITCODE" }
     if ($builtBundle -ne $bundle) {
         New-Item -ItemType Directory -Force $bundle | Out-Null
         robocopy $builtBundle $bundle /E /NFL /NDL /NJH /NJS /NP | Out-Null
