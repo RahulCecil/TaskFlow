@@ -21,7 +21,6 @@ taskflow/
 │   ├── main.tsx
 │   ├── App.tsx                       # Two-column layout, 30s clock tick, global state
 │   ├── types.ts                      # Shared TS interfaces matching Rust structs
-│   ├── types.ts                      # (also see src/types.ts for TS mirrors of Rust structs)
 │   ├── style.css
 │   ├── utils/
 │   │   ├── timeFormat.ts             # Strict 24-hour zero-padded HH:mm helpers (locale-independent)
