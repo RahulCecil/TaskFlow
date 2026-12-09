@@ -160,7 +160,7 @@ export default function App() {
       <span>{error}</span><button className="ml-4" onClick={() => setError("")} aria-label="Dismiss error">×</button>
     </div>}
     <main className="flex min-h-0 flex-1">
-      <aside className="sidebar-scroll shrink-0 overflow-y-auto p-4" style={{ width: sidebarWidth }}><QuickAddSidebar knownTags={knownTags} onAdd={addTask} /></aside>
+      <aside className="shrink-0 overflow-y-auto p-4" style={{ width: sidebarWidth }}><QuickAddSidebar knownTags={knownTags} onAdd={addTask} /></aside>
       <div
         role="separator"
         aria-orientation="vertical"

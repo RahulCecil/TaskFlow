@@ -43,6 +43,7 @@ pub struct ScoreBreakdown {
 pub const IMPORTANCE_LEVELS: [&str; 3] = ["high", "medium", "low"];
 pub const MAX_TAGS_PER_TASK: usize = 5;
 pub const MAX_TAG_LENGTH: usize = 24;
+pub const MAX_NOTES_LENGTH: usize = 500;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {

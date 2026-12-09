@@ -85,6 +85,14 @@ fn update_task(
     store(&state)?.update(&id, title, duration_minutes, urgency, &importance, deadline, comments, tags)
 }
 #[tauri::command]
+fn get_task_notes(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    store(&state)?.task_notes(&id)
+}
+#[tauri::command]
+fn save_task_notes(state: State<'_, AppState>, id: String, notes: String) -> Result<(), String> {
+    store(&state)?.save_task_notes(&id, &notes)
+}
+#[tauri::command]
 fn reorder_task(
     state: State<'_, AppState>,
     id: String,
@@ -132,6 +140,8 @@ pub fn run() {
             unpin_task,
             set_importance,
             update_task,
+            get_task_notes,
+            save_task_notes,
             reset_all_pins,
             get_weights,
             save_weights

@@ -8,6 +8,7 @@ import { MAX_COMMENT_LENGTH, MAX_TAGS_PER_TASK } from "../constants";
 import { daysInQueue, formatCreatedDate, formatDuration, parseDuration, relativeDeadline } from "../utils/timeFormat";
 import DeadlinePicker from "./DeadlinePicker";
 import DurationPicker from "./DurationPicker";
+import TaskNotesDialog from "./TaskNotesDialog";
 
 interface TaskUpdate {
   title: string;
@@ -65,7 +66,7 @@ function toLocalDeadlineInput(deadline: string | null): string {
 const MAX_TAG_LENGTH = 24;
 const SUGGESTION_LIMIT = 6;
 
-function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: { task: Task; index: number; now: number } & Pick<Props, "knownTags" | "onAction" | "onImportance" | "onUpdate">) {
+function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate, onOpenNotes }: { task: Task; index: number; now: number; onOpenNotes: (task: Task) => void } & Pick<Props, "knownTags" | "onAction" | "onImportance" | "onUpdate">) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(task.title);
@@ -169,7 +170,7 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: 
       {task.manual_position !== null && <button className="icon-button text-ubuntu-400" aria-label={`Unpin ${task.title}`} onClick={() => onAction("unpin_task", task.id)}><Pin size={14} /></button>}
       {b?.is_deadline_critical && <span title="Critical deadline" className="text-red-400"><Flame size={15} /></span>}
     </div></td>
-    <td className="min-w-36 max-w-64 break-words py-4 pr-4"><div className="font-medium">{task.title}</div>{task.comments && <div className="mt-1 line-clamp-2 whitespace-pre-line text-xs text-zinc-400" title={task.comments}>{task.comments}</div>}
+    <td className="min-w-36 max-w-64 break-words py-4 pr-4"><button type="button" className="text-left font-medium hover:text-ubuntu-400" title="Open notes" onClick={() => onOpenNotes(task)}>{task.title}</button>{task.comments && <div className="mt-1 line-clamp-2 whitespace-pre-line text-xs text-zinc-400" title={task.comments}>{task.comments}</div>}
       {task.tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{task.tags.map(tag => <span key={tag} className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">{tag}</span>)}</div>}</td>
     <td className="px-2 tabular-nums">{formatDuration(task.duration_minutes)}</td>
     <td className="px-2 tabular-nums">{task.urgency}/10</td>
@@ -190,6 +191,7 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate }: 
 }
 
 export default function TaskQueueTable({ tasks, activeTags, tagFilterMode, knownTags, now, onReorder, onAction, onImportance, onUpdate }: Props) {
+  const [notesTask, setNotesTask] = useState<Task | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   function dragEnd({ active, over }: DragEndEvent) {
     if (over && active.id !== over.id) {
@@ -212,15 +214,16 @@ export default function TaskQueueTable({ tasks, activeTags, tagFilterMode, known
             const index = fullIndex.get(task.id) ?? position;
             const previous = position > 0 ? fullIndex.get(visible[position - 1].id) ?? 0 : -1;
             const startsLiveQueue = index >= 3 && previous < 3;
-            return <RowWithDivider key={task.id} task={task} index={index} showLiveDivider={startsLiveQueue} now={now} knownTags={knownTags} onAction={onAction} onImportance={onImportance} onUpdate={onUpdate} />;
+            return <RowWithDivider key={task.id} task={task} index={index} showLiveDivider={startsLiveQueue} now={now} knownTags={knownTags} onAction={onAction} onImportance={onImportance} onUpdate={onUpdate} onOpenNotes={setNotesTask} />;
           })}
         </tbody>
       </table>
     </SortableContext>
+    {notesTask && <TaskNotesDialog key={notesTask.id} taskId={notesTask.id} taskTitle={notesTask.title} onClose={() => setNotesTask(null)} />}
   </DndContext>;
 }
 
-function RowWithDivider(props: { task: Task; index: number; showLiveDivider: boolean; now: number } & Pick<Props, "knownTags" | "onAction" | "onImportance" | "onUpdate">) {
+function RowWithDivider(props: { task: Task; index: number; showLiveDivider: boolean; now: number; onOpenNotes: (task: Task) => void } & Pick<Props, "knownTags" | "onAction" | "onImportance" | "onUpdate">) {
   const { showLiveDivider, ...row } = props;
   return <>{showLiveDivider && <tr><td colSpan={9} className="border-b border-zinc-800 py-2 text-[10px] font-semibold tracking-wider text-zinc-500">LIVE PRIORITY QUEUE</td></tr>}<Row {...row} /></>;
 }

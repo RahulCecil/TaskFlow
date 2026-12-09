@@ -8,22 +8,23 @@
   input, textarea, select { @apply bg-zinc-900 text-zinc-100; }
 }
 
-.sidebar-scroll {
+html, * {
   scrollbar-color: #3f3f46 #000;
   scrollbar-width: thin;
 }
-.sidebar-scroll::-webkit-scrollbar {
+html::-webkit-scrollbar, *::-webkit-scrollbar {
   width: 8px;
+  height: 8px;
   background: #000;
 }
-.sidebar-scroll::-webkit-scrollbar-track {
+html::-webkit-scrollbar-track, *::-webkit-scrollbar-track {
   background: #000;
 }
-.sidebar-scroll::-webkit-scrollbar-thumb {
+html::-webkit-scrollbar-thumb, *::-webkit-scrollbar-thumb {
   background: #3f3f46;
   border-radius: 4px;
 }
-.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+html::-webkit-scrollbar-thumb:hover, *::-webkit-scrollbar-thumb:hover {
   background: #52525b;
 }
 

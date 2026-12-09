@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     importance TEXT NOT NULL DEFAULT 'medium' CHECK(importance IN ('high','medium','low')),
     deadline TEXT NULL,              -- ISO-8601 UTC string or NULL
     comments TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',  -- free-text notes, max 500 characters (enforced in code); added by migration
     created_at TEXT NOT NULL,        -- ISO-8601 UTC string
     status TEXT NOT NULL DEFAULT 'active',
     is_top3_locked INTEGER NOT NULL DEFAULT 0,
@@ -244,6 +245,8 @@ Expose these `#[tauri::command]` endpoints:
 7. `reset_all_pins() -> Result<QueueResponse, String>` — sets `manual_position = NULL` for all active tasks, returns `get_queue()`.
 8. `get_weights() -> Result<WeightsConfig, String>` & `save_weights(weights: WeightsConfig) -> Result<QueueResponse, String>` — reads/writes `weights.json` and returns recalculated `get_queue()`.
 9. `set_importance(id: String, importance: String) -> Result<QueueResponse, String>` — validates `high|medium|low`, updates the active task, returns `get_queue()`.
+10. `get_task_notes(id: String) -> Result<String, String>` — returns the `notes` of the active task; "Task not found" otherwise.
+11. `save_task_notes(id: String, notes: String) -> Result<(), String>` — rejects notes over 500 characters, updates the `notes` of the active task; "Task not found" otherwise. Does not change the queue.
 
 ---
 
@@ -277,7 +280,8 @@ Expose these `#[tauri::command]` endpoints:
    - **Visual Distinction for Slots 1–3:** A non-interactive `"ACTIVE FOCUS (TOP 3)"` label row is rendered above the first three rows, and a `"LIVE PRIORITY QUEUE"` divider row is rendered above the first visible row at full index `3` or later.
    - **Row Columns:**
      - Drag Handle (`GripVertical`) + Slot `#` + Pin icon (if `manual_position !== null`, clicking calls `unpin_task`) + red `Flame` badge if `breakdown.is_deadline_critical`
-     - **Title & Comments** (comments shown in muted `text-xs text-zinc-400`; tags shown as small chips below)
+     - **Title & Comments** (title is a button that opens `TaskNotesDialog`; comments shown in muted `text-xs text-zinc-400`; tags shown as small chips below)
+       - `TaskNotesDialog` is a modal that loads notes via `get_task_notes`, shows them in a textarea capped at 500 characters with a counter, and has only **Save** (`save_task_notes`, then closes) and **Cancel** (closes) as exit paths. Escape and backdrop clicks do not close it. Save is disabled until notes have loaded, so a failed load cannot overwrite stored notes.
      - **Duration** (`HH:mm`)
      - **Urgency** (`X/10`)
      - **Importance** (clickable badge `High` / `Medium` / `Low`; each click cycles High → Medium → Low → High via `set_importance`)
