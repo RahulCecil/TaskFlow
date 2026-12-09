@@ -5,6 +5,7 @@ import { ArrowLeft, History } from "lucide-react";
 import QuickAddSidebar, { type NewTask } from "./components/QuickAddSidebar";
 import TaskQueueTable from "./components/TaskQueueTable";
 import CompletedTasksTable from "./components/CompletedTasksTable";
+import ConfirmDialog from "./components/ConfirmDialog";
 import TagFilterDropdown from "./components/TagFilterDropdown";
 import WeightTunerDropdown from "./components/WeightTunerDropdown";
 import type { QueueResponse, TagFilterMode, Task, WeightsConfig } from "./types";
@@ -26,6 +27,7 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const [showHistory, setShowHistory] = useState(false);
   const [completedTasks, setCompletedTasks] = useState<Task[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<{ title: string; onConfirm: () => void } | null>(null);
   const pending = useRef<Promise<void>>(Promise.resolve());
 
   const refreshTags = useCallback(() => {
@@ -103,6 +105,16 @@ export default function App() {
       setError(String(e));
     }
   }
+  function confirmDelete(title: string | undefined, onConfirm: () => void) {
+    setPendingDelete({ title: title ?? "this task", onConfirm });
+  }
+  function queueAction(command: string, id: string) {
+    if (command === "delete_task") {
+      confirmDelete(queue.tasks.find(t => t.id === id)?.title, () => void run(command, { id }));
+    } else {
+      void run(command, { id });
+    }
+  }
   function startSidebarResize(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
     const startX = e.clientX;
@@ -170,12 +182,25 @@ export default function App() {
           )}
         </div>
         {showHistory ? (
-          <CompletedTasksTable tasks={completedTasks} onDelete={id => void deleteCompletedTask(id)} />
+          <CompletedTasksTable tasks={completedTasks} onDelete={id => confirmDelete(completedTasks.find(t => t.id === id)?.title, () => void deleteCompletedTask(id))} />
         ) : (
-          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} tagFilterMode={tagFilterMode} knownTags={knownTags} now={now} onReorder={reorder} onAction={(command, id) => void run(command, { id })} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
+          <TaskQueueTable tasks={queue.tasks} activeTags={filterTags} tagFilterMode={tagFilterMode} knownTags={knownTags} now={now} onReorder={reorder} onAction={queueAction} onImportance={(id, importance) => void run("set_importance", { id, importance })} onUpdate={(id, task) => void run("update_task", { id, ...task })} />
         )}
       </section>
     </main>
+    {pendingDelete && (
+      <ConfirmDialog
+        title="Delete task?"
+        message={`"${pendingDelete.title}" will be permanently deleted. This cannot be undone.`}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          const { onConfirm } = pendingDelete;
+          setPendingDelete(null);
+          onConfirm();
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
+    )}
   </div>;
 }
 
