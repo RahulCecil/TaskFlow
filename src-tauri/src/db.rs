@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use crate::{
-    models::{QueueResponse, Task, WeightsConfig, IMPORTANCE_LEVELS, MAX_TAGS_PER_TASK, MAX_TAG_LENGTH},
+    models::{QueueResponse, Task, WeightsConfig, IMPORTANCE_LEVELS, MAX_NOTES_LENGTH, MAX_TAGS_PER_TASK, MAX_TAG_LENGTH},
     scorer::build_ordered_queue,
 };
 
@@ -79,6 +79,17 @@ impl Store {
             .map_err(|e| e.to_string())?;
         if has_completed_at == 0 {
             conn.execute_batch("ALTER TABLE tasks ADD COLUMN completed_at TEXT NULL;")
+                .map_err(|e| e.to_string())?;
+        }
+        let has_notes: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='notes'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if has_notes == 0 {
+            conn.execute_batch("ALTER TABLE tasks ADD COLUMN notes TEXT NOT NULL DEFAULT '';")
                 .map_err(|e| e.to_string())?;
         }
         let store = Self {
@@ -402,6 +413,36 @@ impl Store {
         self.queue()
     }
 
+    pub fn task_notes(&self, id: &str) -> Result<String, String> {
+        self.conn
+            .query_row(
+                "SELECT notes FROM tasks WHERE id=?1 AND status='active'",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Task not found".into())
+    }
+
+    pub fn save_task_notes(&mut self, id: &str, notes: &str) -> Result<(), String> {
+        if notes.chars().count() > MAX_NOTES_LENGTH {
+            return Err(format!("Notes must be {MAX_NOTES_LENGTH} characters or fewer"));
+        }
+        if self
+            .conn
+            .execute(
+                "UPDATE tasks SET notes=?1 WHERE id=?2 AND status='active'",
+                params![notes, id],
+            )
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            return Err("Task not found".into());
+        }
+        Ok(())
+    }
+
     pub fn reset_pins(&mut self) -> Result<QueueResponse, String> {
         self.conn
             .execute(
@@ -600,6 +641,29 @@ mod tests {
         let remaining = store.queue().unwrap().tasks[0].id.clone();
         store.change(&remaining, "delete").unwrap();
         assert!(store.tags().unwrap().is_empty());
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saves_and_reads_task_notes_with_length_limit() {
+        let dir = std::env::temp_dir().join(format!("taskflow-test-{}", Uuid::new_v4()));
+        let mut store = Store::open(dir.clone()).unwrap();
+        let queue = store
+            .add("Noted".into(), 30, 5, "medium", None, "".into(), vec![])
+            .unwrap();
+        let id = queue.tasks[0].id.clone();
+        assert_eq!(store.task_notes(&id).unwrap(), "");
+        store.save_task_notes(&id, "Line one\nLine two").unwrap();
+        assert!(store.save_task_notes(&id, &"x".repeat(MAX_NOTES_LENGTH + 1)).is_err());
+        assert_eq!(store.task_notes(&id).unwrap(), "Line one\nLine two");
+        drop(store);
+        let mut store = Store::open(dir.clone()).unwrap();
+        assert_eq!(store.task_notes(&id).unwrap(), "Line one\nLine two");
+        store.save_task_notes(&id, &"x".repeat(MAX_NOTES_LENGTH)).unwrap();
+        assert_eq!(store.task_notes(&id).unwrap().chars().count(), MAX_NOTES_LENGTH);
+        assert!(store.task_notes("missing").is_err());
+        assert!(store.save_task_notes("missing", "").is_err());
         drop(store);
         fs::remove_dir_all(dir).unwrap();
     }
