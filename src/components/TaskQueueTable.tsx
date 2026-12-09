@@ -183,9 +183,11 @@ function Row({ task, index, now, knownTags, onAction, onImportance, onUpdate, on
     </td>
     <td className="px-2 tabular-nums">{b && <span className="cursor-help underline decoration-dotted underline-offset-4" title={tooltip(task)}>{b.radial_distance.toFixed(3)}</span>}</td>
     <td className="whitespace-nowrap pl-2">
-      <button className="icon-button hover:text-emerald-400" aria-label={`Complete ${task.title}`} onClick={() => onAction("complete_task", task.id)}><CheckCircle2 size={17} /></button>
-      <button type="button" className="icon-button hover:text-ubuntu-400" aria-label={`Edit ${task.title}`} title="Edit task" onClick={startEdit}><Pencil size={16} /></button>
-      <button className="icon-button hover:text-red-400" aria-label={`Delete ${task.title}`} onClick={() => onAction("delete_task", task.id)}><Trash2 size={17} /></button>
+      <div className="flex items-center gap-1">
+        <button className="icon-button p-2.5 text-emerald-400 hover:text-emerald-300" aria-label={`Complete ${task.title}`} onClick={() => onAction("complete_task", task.id)}><CheckCircle2 size={20} /></button>
+        <button type="button" className="icon-button p-2.5 hover:text-ubuntu-400" aria-label={`Edit ${task.title}`} title="Edit task" onClick={startEdit}><Pencil size={19} /></button>
+        <button className="icon-button p-2.5 hover:text-red-400" aria-label={`Delete ${task.title}`} onClick={() => onAction("delete_task", task.id)}><Trash2 size={20} /></button>
+      </div>
     </td>
   </tr>;
 }
